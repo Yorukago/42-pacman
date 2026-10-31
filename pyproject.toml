@@ -1,0 +1,26 @@
+[project]
+name = "Pacman"
+version = "0.1.0"
+description = ""
+authors = ["rsao-pay", "jzorreta"]
+requires-python = ">=3.10"
+dependencies = [
+    "pydantic",
+    "flake8",
+    "mypy"
+]
+
+[tool.uv]
+package = false
+
+[tool.mypy]
+plugins = ["pydantic.mypy"]
+exclude = ["data/", ".venv/", "moulinette"]
+
+[[tool.mypy.overrides]]
+module = []
+ignore_missing_imports = true
+follow_imports = "skip"
+
+[tool.flake8]
+exclude = ["data/", ".venv/"]
