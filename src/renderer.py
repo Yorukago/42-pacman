@@ -4,9 +4,17 @@ import math
 from mlx import Mlx
 from pseudo_parser import Level
 
-NORTH, EAST, SOUTH, WEST = 1, 2, 4, 8        # wall bits of a cell
-OPAQUE = 0xFF000000                          # alpha byte, else the image is invisible
+# Each cell of the maze is one number. Every wall of the cell is one bit of it:
+# 1 = wall on the north side, 2 = east, 4 = south, 8 = west.
+# Example: 5 = 1 + 4 = walls on the north and south sides (a horizontal corridor).
+NORTH, EAST, SOUTH, WEST = 1, 2, 4, 8
+
+# Colors are written as 0xRRGGBB (two hex digits each for red, green, blue).
+# The image also has a 4th byte, "alpha". With alpha = 0 the image comes out
+# invisible, so we always add this value to the color to make it fully opaque.
+OPAQUE = 0xFF000000
 BLACK, BLUE, PINK, YELLOW, WHITE = 0x000000, 0x2121DE, 0xFFB8AE, 0xFFFF00, 0xFFFFFF
+RED = 0xFF0000
 GHOST_COLORS = [0xFF0000, 0xFFB8FF, 0x00FFFF, 0xFFB852]
 HUD_HEIGHT = 30                              # height of the text bar under the maze
 WALL_THICKNESS = 3                           # in pixels
@@ -26,19 +34,29 @@ class Renderer:
         self.img = self.lib.mlx_new_image(self.mlx, self.width, self.height)
         if not (self.mlx and self.win and self.img):
             raise RuntimeError("MLX init failed (no display?)")
-        # buffer is the raw pixel memory of the image, 4 bytes per pixel
+        # The image is a flat block of bytes in memory: 4 bytes per pixel
+        # (blue, green, red, alpha), row after row. We write into it directly
+        # because that is much faster than calling mlx_pixel_put per pixel.
+        # "stride" = how many bytes one row of the image takes.
         self.buffer, _, self.stride, _ = self.lib.mlx_get_data_addr(self.img)
-        self.last_menu = None                # what the menu showed last time
-        self.exposed = True                  # window needs a repaint
+        # Menus redraw only when needed (see draw_menu). These two remember:
+        self.last_screen = None              # what the last menu/screen showed
+        self.exposed = True                  # window was uncovered, needs a repaint
 
     def _color_bytes(self, color: int) -> bytes:
+        """Turn 0xRRGGBB into the 4 bytes of one pixel (little-endian order)."""
         return (color | OPAQUE).to_bytes(4, "little")
 
     def _rect(self, x: int, y: int, width: int, height: int, color: int) -> None:
         """Fill a rectangle, clipped to the image."""
+        # Clip: keep only the part of the rectangle that is inside the image,
+        # so drawing partly outside never writes outside the buffer.
         left, right = max(x, 0), min(x + width, self.width)
         for row in range(max(y, 0), min(y + height, self.height)):
+            # Byte position of pixel (left, row): whole rows above, then
+            # "left" pixels of 4 bytes each inside this row.
             start = row * self.stride + left * 4
+            # Write the whole row segment at once: one pixel repeated N times.
             self.buffer[start:start + (right - left) * 4] = (
                 self._color_bytes(color) * (right - left))
 
@@ -46,29 +64,40 @@ class Renderer:
               color: int) -> None:
         """Fill a circle, one horizontal line at a time."""
         for row in range(int(center_y - radius), int(center_y + radius) + 1):
+            # Pythagoras: a point at distance "radius" from the center, on a
+            # line "row - center_y" away vertically, is "half" away horizontally.
+            # half = sqrt(radius^2 - vertical_distance^2). The max() avoids
+            # a negative number under the sqrt from rounding.
             half = math.sqrt(max(radius ** 2 - (row - center_y) ** 2, 0))
+            # The line goes from center_x - half to center_x + half, 1 pixel high.
             self._rect(int(center_x - half), row, int(2 * half) + 1, 1, color)
 
     def _walls(self) -> None:
+        """Draw every wall of the maze as thin blue rectangles."""
         size, thick = self.cell_size, WALL_THICKNESS
         for y, row in enumerate(self.level.walls):
             for x, bits in enumerate(row):
+                # Top-left corner of this cell, in pixels.
                 left, top = x * size, y * size
-                if bits == 15:               # fully walled cell = the "42" block
+                if bits == 15:               # all 4 bits set = solid block (the "42")
                     self._rect(left, top, size, size, BLUE)
                     continue
-                if bits & NORTH:
+                # "bits & NORTH" is true when the north bit is set in the number.
+                if bits & NORTH:             # strip along the top edge
                     self._rect(left, top, size, thick, BLUE)
-                if bits & SOUTH:
+                if bits & SOUTH:             # strip along the bottom edge
                     self._rect(left, top + size - thick, size, thick, BLUE)
-                if bits & WEST:
+                if bits & WEST:              # strip along the left edge
                     self._rect(left, top, thick, size, BLUE)
-                if bits & EAST:
+                if bits & EAST:              # strip along the right edge
                     self._rect(left + size - thick, top, thick, size, BLUE)
 
     def draw(self, player, ghosts, score: int = 0, lives: int = 3) -> None:
         """Draw one frame. Positions are tile coords (x, y); floats are fine."""
         size = self.cell_size
+        # Everything below is drawn into the image in memory, back to front:
+        # background, walls, dots, ghosts, player. Later drawings cover earlier ones.
+        # (x + .5) * size = the middle of tile x, in pixels (x * size is its left edge).
         self._rect(0, 0, self.width, self.height, BLACK)
         self._walls()
         for x, y in self.level.pacgums:
@@ -80,17 +109,23 @@ class Renderer:
             self._disc((x + .5) * size, (y + .5) * size, size * .4, color)
         self._disc((player[0] + .5) * size, (player[1] + .5) * size,
                    size * .4, YELLOW)
+        # Now show the finished image in the window. Text can't be drawn into
+        # the image, so it is written on the window after, in the bar below the maze.
         self.lib.mlx_put_image_to_window(self.mlx, self.win, self.img, 0, 0)
         self._text(10, self.height + 20, WHITE, f"SCORE {score}   LIVES {lives}")
-        self.last_menu = None                # so the menu redraws when we return to it
+        self.last_screen = None              # so menus redraw when we return to them
 
     def _text(self, x: int, y: int, color: int, text: str) -> None:
         """Draw text. mlx_string_put wants blue and red swapped vs. the image."""
+        # Split 0xRRGGBB into its three parts: ">> 16" moves red down to the
+        # lowest byte, ">> 8" does the same for green, "& 0xFF" keeps only that byte.
         red, green, blue = color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF
+        # Put them back together in the opposite order: 0xBBGGRR.
         swapped = blue << 16 | green << 8 | red
         self.lib.mlx_string_put(self.mlx, self.win, x, y, swapped, text)
 
     def _text_centered(self, y: int, color: int, text: str) -> None:
+        """Draw text horizontally centered (letters are all the same width)."""
         x = (self.width - len(text) * CHAR_WIDTH) // 2
         self._text(x, y, color, text)
 
@@ -101,10 +136,10 @@ class Renderer:
         """
         # Redrawing erases the text for a moment (flicker), so only redraw
         # when the menu changed or the window was uncovered.
-        state = (tuple(options), selected, tuple(highscores))
-        if state == self.last_menu and not self.exposed:
+        state = ("menu", tuple(options), selected, tuple(highscores))
+        if state == self.last_screen and not self.exposed:
             return
-        self.last_menu, self.exposed = state, False
+        self.last_screen, self.exposed = state, False
         self._rect(0, 0, self.width, self.height, BLACK)
         self.lib.mlx_put_image_to_window(self.mlx, self.win, self.img, 0, 0)
         self._text_centered(60, YELLOW, "P A C - M A N")
@@ -120,6 +155,23 @@ class Renderer:
         for rank, (name, score) in enumerate(highscores[:10], 1):
             y += 20
             self._text_centered(y, WHITE, f"{rank:2}. {name:<10} {score:>6}")
+
+    def draw_game_over(self, won: bool, score: int, name: str) -> None:
+        """Draw the win/lose screen with the name being typed for the highscore."""
+        state = ("game_over", won, score, name)
+        if state == self.last_screen and not self.exposed:
+            return
+        self.last_screen, self.exposed = state, False
+        self._rect(0, 0, self.width, self.height, BLACK)
+        self.lib.mlx_put_image_to_window(self.mlx, self.win, self.img, 0, 0)
+        if won:
+            self._text_centered(80, YELLOW, "YOU WIN!")
+        else:
+            self._text_centered(80, RED, "GAME OVER")
+        self._text_centered(130, WHITE, f"SCORE: {score}")
+        self._text_centered(190, PINK, "ENTER YOUR NAME")
+        self._text_centered(220, YELLOW, f"[ {name + '_':<11} ]")  # _ = cursor
+        self._text_centered(280, WHITE, "ENTER to confirm")
 
     def stop(self) -> None:
         """Leave the main loop (the window is closed by run())."""
