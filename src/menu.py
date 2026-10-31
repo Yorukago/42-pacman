@@ -1,5 +1,4 @@
-"""Main menu: keeps the selected option, the renderer draws it."""
-from renderer import Renderer
+from src.renderer import Renderer
 
 KEY_UP, KEY_DOWN, KEY_ENTER, KEY_KP_ENTER = 65362, 65364, 65293, 65421
 KEY_W, KEY_S = 119, 115
@@ -11,7 +10,7 @@ class Menu:
         self.highscores = highscores
         self.options = ["START GAME", "QUIT"]
         self.selected = 0
-        self.choice = None                   # set when the player presses Enter
+        self.choice = None
 
     def on_frame(self, renderer) -> None:
         renderer.draw_menu(self.options, self.selected, self.highscores)
@@ -31,7 +30,25 @@ class Menu:
         return self.choice
 
 
+class PauseMenu(Menu):
+    """Pause menu: same keys as the main menu, different options and screen.
+
+    run() returns "RESUME", "MAIN MENU", or None (ESC, which also means resume).
+    """
+
+    def __init__(self, renderer: Renderer) -> None:
+        super().__init__(renderer, [])
+        self.options = ["RESUME", "MAIN MENU"]
+
+    def on_frame(self, renderer) -> None:
+        renderer.draw_pause(self.options, self.selected)
+
+
 if __name__ == "__main__":
-    from pseudo_parser import load_level
-    scores = [("YORU", 12000), ("RICARDO", 9500), ("BOB", 300)]
-    print(Menu(Renderer(load_level()), scores).run())
+    import sys
+    from src.loader import load_level
+    if "pause" in sys.argv:
+        print(PauseMenu(Renderer(load_level())).run())
+    else:
+        scores = [("YORU", 12000), ("RICARDO", 9500), ("BOB", 300)]
+        print(Menu(Renderer(load_level()), scores).run())

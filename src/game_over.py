@@ -1,9 +1,8 @@
-"""Game-over screen: the player types a name for the highscore list."""
-from renderer import Renderer
+from src.renderer import Renderer
 
 KEY_ENTER, KEY_KP_ENTER, KEY_BACKSPACE = 65293, 65421, 65288
 KEY_SPACE = 32
-MAX_NAME = 10                                # subject: 10 chars max
+MAX_NAME = 10
 
 
 class GameOver:
@@ -11,7 +10,7 @@ class GameOver:
         self.renderer = renderer
         self.won, self.score = won, score
         self.name = ""
-        self.done = False                    # True once Enter was pressed
+        self.done = False
 
     def on_frame(self, renderer) -> None:
         renderer.draw_game_over(self.won, self.score, self.name)
@@ -24,7 +23,6 @@ class GameOver:
             self.name = self.name[:-1]
         elif len(self.name) < MAX_NAME and 0 < code < 128:
             letter = chr(code)
-            # subject: only letters, digits and spaces
             if letter.isalnum() or code == KEY_SPACE:
                 self.name += letter.upper()
 
@@ -35,5 +33,7 @@ class GameOver:
 
 
 if __name__ == "__main__":
-    from pseudo_parser import load_level
-    print(GameOver(Renderer(load_level()), won=False, score=1230).run())
+    import sys
+    from src.loader import load_level
+    # "python -m src.game_over win" shows the victory version
+    print(GameOver(Renderer(load_level()), "win" in sys.argv, 1230).run())

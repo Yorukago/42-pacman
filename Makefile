@@ -7,7 +7,7 @@ WHEELS = vendor/mlx-2.2-py3-none-any.whl vendor/mazegenerator-2.1.0-py3-none-any
 
 install:
 	python3 -m venv $(VENV)
-	$(PIP) install --quiet $(WHEELS) flake8 mypy
+	$(PIP) install --quiet $(WHEELS) flake8 mypy pydantic
 
 run:
 	$(PYTHON) pac-man.py $(CONFIG)
@@ -36,12 +36,18 @@ cheats:
 	@:
 
 menu:
-	$(PYTHON) src/menu.py
+	$(PYTHON) -m src.menu
 
 game-over:
-	$(PYTHON) src/game_over.py
+	$(PYTHON) -m src.game_over
+
+pause:
+	$(PYTHON) -m src.menu pause
+
+win:
+	$(PYTHON) -m src.game_over win
 
 demo:
-	$(PYTHON) src/renderer.py
+	$(PYTHON) -m src.renderer
 
-.PHONY: install run debug clean fclean lint lint-strict menu game-over demo cheats
+.PHONY: install run debug clean fclean lint lint-strict menu game-over pause win demo cheats

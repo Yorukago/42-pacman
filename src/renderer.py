@@ -1,13 +1,8 @@
-"""MLX renderer: draws a Level and the moving entities. No game logic here."""
 import math
 
 from mlx import Mlx
-from pseudo_parser import Level
+from src.loader import LevelData, NORTH, EAST, SOLID, SOUTH, WEST
 
-# Each cell of the maze is one number. Every wall of the cell is one bit of it:
-# 1 = wall on the north side, 2 = east, 4 = south, 8 = west.
-# Example: 5 = 1 + 4 = walls on the north and south sides (a horizontal corridor).
-NORTH, EAST, SOUTH, WEST = 1, 2, 4, 8
 
 # Colors are written as 0xRRGGBB (two hex digits each for red, green, blue).
 # The image also has a 4th byte, "alpha". With alpha = 0 the image comes out
@@ -16,14 +11,14 @@ OPAQUE = 0xFF000000
 BLACK, BLUE, PINK, YELLOW, WHITE = 0x000000, 0x2121DE, 0xFFB8AE, 0xFFFF00, 0xFFFFFF
 RED = 0xFF0000
 GHOST_COLORS = [0xFF0000, 0xFFB8FF, 0x00FFFF, 0xFFB852]
-HUD_HEIGHT = 30                              # height of the text bar under the maze
-WALL_THICKNESS = 3                           # in pixels
-CHAR_WIDTH = 6                               # approx width of an mlx_string_put letter
+HUD_HEIGHT = 30
+WALL_THICKNESS = 3
+CHAR_WIDTH = 10
 KEY_ESC = 65307
 
 
 class Renderer:
-    def __init__(self, level: Level, cell_size: int = 24) -> None:
+    def __init__(self, level: LevelData, cell_size: int = 24) -> None:
         self.level, self.cell_size = level, cell_size
         self.width = level.width * cell_size
         self.height = level.height * cell_size
@@ -79,7 +74,7 @@ class Renderer:
             for x, bits in enumerate(row):
                 # Top-left corner of this cell, in pixels.
                 left, top = x * size, y * size
-                if bits == 15:               # all 4 bits set = solid block (the "42")
+                if bits == SOLID:            # all 4 bits set = solid block (the "42")
                     self._rect(left, top, size, size, BLUE)
                     continue
                 # "bits & NORTH" is true when the north bit is set in the number.
@@ -165,13 +160,31 @@ class Renderer:
         self._rect(0, 0, self.width, self.height, BLACK)
         self.lib.mlx_put_image_to_window(self.mlx, self.win, self.img, 0, 0)
         if won:
-            self._text_centered(80, YELLOW, "YOU WIN!")
+            self._text_centered(70, YELLOW, "VICTORY!")
+            self._text_centered(95, WHITE, "Congratulations, you beat every level!")
         else:
             self._text_centered(80, RED, "GAME OVER")
         self._text_centered(130, WHITE, f"SCORE: {score}")
         self._text_centered(190, PINK, "ENTER YOUR NAME")
-        self._text_centered(220, YELLOW, f"[ {name + '_':<11} ]")  # _ = cursor
+        self._text_centered(220, YELLOW, f"[ {name + '_':<11} ]")
         self._text_centered(280, WHITE, "ENTER to confirm")
+
+    def draw_pause(self, options, selected: int) -> None:
+        """Draw the pause menu (same look as the main menu, without scores)."""
+        state = ("pause", tuple(options), selected)
+        if state == self.last_screen and not self.exposed:
+            return
+        self.last_screen, self.exposed = state, False
+        self._rect(0, 0, self.width, self.height, BLACK)
+        self.lib.mlx_put_image_to_window(self.mlx, self.win, self.img, 0, 0)
+        self._text_centered(80, YELLOW, "P A U S E D")
+        y = 150
+        for index, option in enumerate(options):
+            if index == selected:
+                self._text_centered(y, YELLOW, f"> {option} <")
+            else:
+                self._text_centered(y, WHITE, option)
+            y += 30
 
     def stop(self) -> None:
         """Leave the main loop (the window is closed by run())."""
@@ -197,7 +210,7 @@ class Renderer:
         """Start the loop: on_frame(renderer) every frame, on_key(keycode) per key."""
         self.on_frame, self.on_key = on_frame, on_key
         self.lib.mlx_key_hook(self.win, self._on_key, None)
-        self.lib.mlx_hook(self.win, 33, 0, self._on_close, None)  # 33 = window closed
+        self.lib.mlx_hook(self.win, 33, 0, self._on_close, None)
         self.lib.mlx_expose_hook(self.win, self._on_expose, None)
         self.lib.mlx_loop_hook(self.mlx, self._on_frame, None)
         self.lib.mlx_loop(self.mlx)
@@ -207,7 +220,7 @@ class Renderer:
 
 
 if __name__ == "__main__":
-    from pseudo_parser import load_level
+    from src.loader import load_level
     level = load_level()
 
     def show(renderer):
