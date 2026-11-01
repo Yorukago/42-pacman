@@ -12,7 +12,7 @@ class GameOver:
         self.name = ""
         self.done = False
 
-    def on_frame(self, renderer) -> None:
+    def on_frame(self, renderer: Renderer) -> None:
         renderer.draw_game_over(self.won, self.score, self.name)
 
     def on_key(self, code: int) -> None:
@@ -27,7 +27,7 @@ class GameOver:
                 self.name += letter.upper()
 
     def run(self) -> str | None:
-        """Show the screen until a name is confirmed. Returns it, or None on ESC."""
+        """Run until a name is confirmed. Returns it, or None on ESC."""
         self.renderer.run(self.on_frame, self.on_key)
         return self.name.strip() if self.done else None
 

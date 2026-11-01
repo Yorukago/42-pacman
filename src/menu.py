@@ -5,14 +5,16 @@ KEY_W, KEY_S = 119, 115
 
 
 class Menu:
-    def __init__(self, renderer: Renderer, highscores) -> None:
+    def __init__(self, renderer: Renderer,
+                 highscores: list[tuple[str, int]]) -> None:
         self.renderer = renderer
         self.highscores = highscores
-        self.options = ["START GAME", "QUIT"]
+        self.options = ["START GAME", "VIEW HIGHSCORES", "INSTRUCTIONS",
+                        "QUIT"]
         self.selected = 0
-        self.choice = None
+        self.choice: str | None = None
 
-    def on_frame(self, renderer) -> None:
+    def on_frame(self, renderer: Renderer) -> None:
         renderer.draw_menu(self.options, self.selected, self.highscores)
 
     def on_key(self, code: int) -> None:
@@ -25,7 +27,7 @@ class Menu:
             self.renderer.stop()
 
     def run(self) -> str | None:
-        """Show the menu until Enter/ESC. Returns the chosen option, or None."""
+        """Run until Enter/ESC. Returns the chosen option, or None."""
         self.renderer.run(self.on_frame, self.on_key)
         return self.choice
 
@@ -33,14 +35,15 @@ class Menu:
 class PauseMenu(Menu):
     """Pause menu: same keys as the main menu, different options and screen.
 
-    run() returns "RESUME", "MAIN MENU", or None (ESC, which also means resume).
+    run() returns "RESUME", "MAIN MENU", or None (ESC, which also means
+    resume).
     """
 
     def __init__(self, renderer: Renderer) -> None:
         super().__init__(renderer, [])
         self.options = ["RESUME", "MAIN MENU"]
 
-    def on_frame(self, renderer) -> None:
+    def on_frame(self, renderer: Renderer) -> None:
         renderer.draw_pause(self.options, self.selected)
 
 
