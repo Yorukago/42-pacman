@@ -1,5 +1,4 @@
 """Loader: builds the LevelData (maze, pacgums, start positions) of a level."""
-from mypyc.primitives.str_ops import i
 from dataclasses import dataclass
 from typing import TypeAlias
 
