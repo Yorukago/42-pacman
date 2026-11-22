@@ -1,4 +1,4 @@
-from src.renderer import Renderer
+from src.renderer.renderer import Renderer
 
 # Lines are at most 24 characters so they fit even the smallest window
 # (10 tiles * 24 pixels = 240 pixels = 24 letters). ALL-CAPS lines are
@@ -37,5 +37,5 @@ class Instructions:
 
 
 if __name__ == "__main__":
-    from src.loader import load_level
+    from src.renderer.loader import load_level
     Instructions(Renderer(load_level())).run()

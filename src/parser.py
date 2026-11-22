@@ -1,5 +1,3 @@
-"""importei isto do teu branch tbm"""
-
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 from src.config import Config, ValidationError

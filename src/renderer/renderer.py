@@ -2,8 +2,9 @@ import math
 from collections.abc import Callable, Sequence
 
 from mlx import Mlx
-from src.hud import hud_rows
-from src.loader import LevelData, NORTH, EAST, SOLID, SOUTH, WEST
+from src.renderer.hud import hud_rows
+from src.renderer.loader import (LevelData, NORTH, EAST, SOLID, SOUTH,
+                                 WEST)
 
 
 # Colors are written as 0xRRGGBB (two hex digits each for red, green, blue).
@@ -313,7 +314,7 @@ class Renderer:
 
 
 if __name__ == "__main__":
-    from src.loader import load_level
+    from src.renderer.loader import load_level
     level = load_level()
 
     def show(renderer: Renderer) -> None:

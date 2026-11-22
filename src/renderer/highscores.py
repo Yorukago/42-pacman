@@ -1,4 +1,4 @@
-from src.renderer import Renderer
+from src.renderer.renderer import Renderer
 
 
 class Highscores:
@@ -22,7 +22,7 @@ class Highscores:
 
 if __name__ == "__main__":
     import sys
-    from src.loader import load_level
+    from src.renderer.loader import load_level
     # "python -m src.highscores empty" shows the no-scores version
     scores = [("YORU", 12000), ("RICARDO", 9500), ("BOB", 300)]
     Highscores(Renderer(load_level(10, 10)),

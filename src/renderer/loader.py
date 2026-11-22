@@ -1,9 +1,12 @@
 """Loader: builds the LevelData (maze, pacgums, start positions) of a level."""
+from mypyc.primitives.str_ops import i
 from dataclasses import dataclass
+from typing import TypeAlias
 
 from mazegenerator.mazegenerator import MazeGenerator
 
 
+Direction: TypeAlias = int
 # 1 = wall on the north side, 2 = east, 4 = south, 8 = west.
 NORTH, EAST, SOUTH, WEST = 1, 2, 4, 8
 SOLID = 15  # 42 thingy
@@ -19,6 +22,11 @@ class LevelData:
     super_pacgums: set[tuple[int, int]]
     ghost_starts: list[tuple[int, int]]
     player_start: tuple[int, int]
+
+    def get_walls(self, tile: tuple[int, int]) -> tuple[Direction]:
+        """Return what directions a wall is at from a tile"""
+        t = self.walls[tile[1]][tile[0]]
+        return tuple([p for p in (NORTH, EAST, SOUTH, WEST) if p & t])
 
 
 def load_level(width: int = 21, height: int = 21, seed: int = 42) -> LevelData:

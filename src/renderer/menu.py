@@ -1,4 +1,4 @@
-from src.renderer import Renderer
+from src.renderer.renderer import Renderer
 
 KEY_UP, KEY_DOWN, KEY_ENTER, KEY_KP_ENTER = 65362, 65364, 65293, 65421
 KEY_W, KEY_S = 119, 115
@@ -49,7 +49,7 @@ class PauseMenu(Menu):
 
 if __name__ == "__main__":
     import sys
-    from src.loader import load_level
+    from src.renderer.loader import load_level
     if "pause" in sys.argv:
         print(PauseMenu(Renderer(load_level())).run())
     else:
