@@ -1,6 +1,6 @@
 import time
 
-from src.renderer import Renderer
+from src.renderer.renderer import Renderer
 
 
 class Banner:
@@ -32,5 +32,5 @@ class Banner:
 
 
 if __name__ == "__main__":
-    from src.loader import load_level
+    from src.renderer.loader import load_level
     Banner(Renderer(load_level(10, 10)), "LEVEL 2", "READY!").run()

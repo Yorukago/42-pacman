@@ -1,4 +1,4 @@
-from src.renderer import Renderer
+from src.renderer.renderer import Renderer
 
 KEY_ENTER, KEY_KP_ENTER, KEY_BACKSPACE = 65293, 65421, 65288
 KEY_SPACE = 32
@@ -34,6 +34,6 @@ class GameOver:
 
 if __name__ == "__main__":
     import sys
-    from src.loader import load_level
+    from src.renderer.loader import load_level
     # "python -m src.game_over win" shows the victory version
     print(GameOver(Renderer(load_level()), "win" in sys.argv, 1230).run())

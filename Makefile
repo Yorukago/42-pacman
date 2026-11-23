@@ -1,13 +1,10 @@
 VENV = .venv
-PYTHON = $(VENV)/bin/python
-PIP = $(VENV)/bin/pip
-CONFIG ?= config.json
-WHEELS = vendor/mlx-2.2-py3-none-any.whl vendor/mazegenerator-2.1.0-py3-none-any.whl
+PYTHON = uv run python
+CONFIG ?= data/config.json
 
 
 install:
-	python3 -m venv $(VENV)
-	$(PIP) install --quiet $(WHEELS) flake8 mypy pydantic
+	uv sync
 
 run:
 	$(PYTHON) pac-man.py $(CONFIG)
@@ -23,31 +20,31 @@ fclean: clean
 	rm -rf $(VENV)
 
 lint:
-	$(VENV)/bin/flake8 .
-	$(VENV)/bin/mypy . --warn-return-any --warn-unused-ignores \
+	uv run flake8 .
+	uv run mypy . --warn-return-any --warn-unused-ignores \
 		--ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
 
 lint-strict:
-	$(VENV)/bin/flake8 .
-	$(VENV)/bin/mypy . --strict
+	uv run flake8 .
+	uv run mypy . --strict
 
 
 cheats:
 	@:
 
 menu:
-	$(PYTHON) -m src.menu
+	$(PYTHON) -m src.renderer.menu
 
 game-over:
-	$(PYTHON) -m src.game_over
+	$(PYTHON) -m src.renderer.game_over
 
 pause:
-	$(PYTHON) -m src.menu pause
+	$(PYTHON) -m src.renderer.menu pause
 
 win:
-	$(PYTHON) -m src.game_over win
+	$(PYTHON) -m src.renderer.game_over win
 
 demo:
-	$(PYTHON) -m src.renderer
+	$(PYTHON) -m src.renderer.renderer
 
 .PHONY: install run debug clean fclean lint lint-strict menu game-over pause win demo cheats
