@@ -26,27 +26,57 @@ WALL_THICKNESS = 3
 CHAR_WIDTH = 10
 KEY_ESC = 65307
 
+# One MLX connection for the whole program, shared by every Renderer.
+# Each screen still gets its own window, but MLX crashes (segfault, no
+# traceback) when text is drawn in a window opened after mlx_release(), so
+# the connection is created once and never released. The OS cleans it up
+# when the program exits.
+_shared: tuple[Mlx, object] | None = None
+
+
+def _connection() -> tuple[Mlx, object]:
+    """Return (lib, mlx pointer), creating them the first time."""
+    global _shared
+    if _shared is None:
+        lib = Mlx()
+        _shared = (lib, lib.mlx_init())
+    return _shared
+
 
 class Renderer:
     def __init__(self, level: LevelData, cell_size: int = 24) -> None:
         self.level, self.cell_size = level, cell_size
         self.width = level.width * cell_size
         self.height = level.height * cell_size
-        self.lib = Mlx()
-        self.mlx = self.lib.mlx_init()
+        self.lib, self.mlx = _connection()
         self.win = self.lib.mlx_new_window(self.mlx, self.width,
                                            self.height + HUD_HEIGHT, "Pac-Man")
         self.img = self.lib.mlx_new_image(self.mlx, self.width, self.height)
-        if not (self.mlx and self.win and self.img):
+        # A black image the size of the HUD bar, used to erase the old HUD
+        # text: the maze image doesn't cover the bar, so without it new text
+        # would be written on top of the old one.
+        self.hud_img = self.lib.mlx_new_image(self.mlx, self.width,
+                                              HUD_HEIGHT)
+        if not (self.mlx and self.win and self.img and self.hud_img):
             raise RuntimeError("MLX init failed (no display?)")
+        # Fill it with opaque black (all zeros would be invisible, alpha = 0).
+        hud_buffer = self.lib.mlx_get_data_addr(self.hud_img)[0]
+        hud_buffer[:] = self._color_bytes(BLACK) * (len(hud_buffer) // 4)
         # The image is a flat block of bytes in memory: 4 bytes per pixel
         # (blue, green, red, alpha), row after row. We write into it directly
         # because that is much faster than calling mlx_pixel_put per pixel.
         # "stride" = how many bytes one row of the image takes.
         self.buffer, _, self.stride, _ = self.lib.mlx_get_data_addr(self.img)
         # Menus redraw only when needed (see draw_menu). These two remember:
-        self.last_screen: tuple | None = None   # what the last screen showed
+        # what the last screen showed
+        self.last_screen: tuple[object, ...] | None = None
         self.exposed = True                  # window uncovered, repaint it
+        # The walls never change during a level, so draw them only once,
+        # here, and keep a copy of those pixels. draw() starts every frame by
+        # copying them back, which is much faster than redrawing every wall.
+        self._rect(0, 0, self.width, self.height, BLACK)
+        self._walls()
+        self.background = bytes(self.buffer)
 
     def _color_bytes(self, color: int) -> bytes:
         """Turn 0xRRGGBB into the 4 bytes of one pixel (little-endian)."""
@@ -108,8 +138,9 @@ class Renderer:
         # background, walls, dots, ghosts, player. Later ones cover earlier.
         # (x + .5) * size = the middle of tile x, in pixels
         # (x * size is its left edge).
-        self._rect(0, 0, self.width, self.height, BLACK)
-        self._walls()
+        # Background and walls: copy the pixels saved in __init__. This also
+        # erases last frame's Pac-Man, ghosts and eaten dots.
+        self.buffer[:] = self.background
         for x, y in self.level.pacgums:
             self._disc((x + .5) * size, (y + .5) * size, size * .08, PINK)
         for x, y in self.level.super_pacgums:
@@ -125,6 +156,16 @@ class Renderer:
         # below the maze.
         self.lib.mlx_put_image_to_window(self.mlx, self.win, self.img, 0, 0)
         rows = hud_rows(score, lives, level_number, time_left)
+        # The maze image doesn't cover the bar, so the text stays on screen
+        # between frames. Like the menus, only redraw it when it changed (or
+        # the window was uncovered): first erase the old text with the black
+        # HUD image, then write the new one. Redrawing every frame flickers.
+        state = ("game", tuple(rows), cheats)
+        if state == self.last_screen and not self.exposed:
+            return
+        self.last_screen, self.exposed = state, False
+        self.lib.mlx_put_image_to_window(self.mlx, self.win, self.hud_img,
+                                         0, self.height)
         for row, (left, right) in enumerate(rows):
             text_y = self.height + HUD_TEXT_Y + row * HUD_ROW_GAP
             self._text(10, text_y, WHITE, left)
@@ -134,7 +175,6 @@ class Renderer:
         if cheats:
             cheat_y = self.height + HUD_TEXT_Y + len(rows) * HUD_ROW_GAP
             self._text(10, cheat_y, RED, "CHEATS ON")
-        self.last_screen = None              # so menus redraw when we return
 
     def _text(self, x: int, y: int, color: int, text: str) -> None:
         """Draw text. mlx_string_put wants blue and red swapped."""
@@ -309,8 +349,9 @@ class Renderer:
         self.lib.mlx_loop_hook(self.mlx, self._on_frame, None)
         self.lib.mlx_loop(self.mlx)
         self.lib.mlx_destroy_image(self.mlx, self.img)
+        self.lib.mlx_destroy_image(self.mlx, self.hud_img)
         self.lib.mlx_destroy_window(self.mlx, self.win)
-        self.lib.mlx_release(self.mlx)
+        # No mlx_release here: the connection is shared (see _connection).
 
 
 if __name__ == "__main__":
