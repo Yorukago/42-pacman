@@ -1,419 +1,325 @@
-# Changes since your last commit (temporary notes for Yoru)
+# Changes since commit `35b0a4f` (temporary notes)
 
-This covers everything changed since your commit `35b0a4f` (Nov 1): what was
-changed in **your files** and why, what **Ricardo** built (player and game
-loop), and **where the cheats can plug into the game**, however you decide to
-make them. Delete this file once you've read it.
+Everything that changed since the HUD/screens commit (`35b0a4f`): what
+changed in the renderer, loader and screens and why, how the player, game and
+ghosts work, and **where cheats plug in** (section 8). Delete this file once
+it has been read.
 
 **Short version:**
-- Your screens still work the same way. Nothing in `menu.py`, `banner.py`,
-  `game_over.py`, `highscores.py`, `instructions.py` or `hud.py` changed
-  except the import paths.
-- `renderer.py` got three fixes: faster frames, the HUD text no longer piles
-  up, and a **crash when opening a second window** is gone.
-- `loader.py`: the player no longer starts inside the "42", and there's a new
-  `LevelData.get_walls()` method.
-- The game can now be played: `make run CONFIG=data/config.json` goes through
-  every level, with a banner before each one and the game over screen at the
-  end. Ghosts and dying aren't done yet.
-- `make lint` and `make lint-strict` both pass.
+- The game is playable: levels, dots, super dots, 4 ghosts with their own
+  movement, frightened/eaten ghosts, deaths, game over and victory.
+- Sprites are **PNG files** in `assets/sprites/`, loaded by name. Text uses a
+  **PNG font**, drawn into the image like the sprites.
+- Windows **scale to the screen** (1080p and 4K), keeping sprites and text
+  crisp.
+- Several renderer bugs are fixed: a crash when a second window opened, the
+  HUD text piling up, and keys only counting when released.
+- Every screen (`menu.py`, `banner.py`, `game_over.py`, `highscores.py`,
+  `instructions.py`) works as before; only how they are drawn changed.
+- Cheats aren't written yet; section 8 lists exactly where each one goes.
 
 ---
 
-## 1. Project structure (commit `d18f008`)
+## 1. Project structure and tools
 
-- **Files moved:** your screens and the renderer moved from `src/` into
-  `src/renderer/`, so imports are now `from src.renderer.renderer import
-  Renderer`, `from src.renderer.loader import load_level`, and so on. The new
-  folders `src/renderer/` and `src/player/` have an `__init__.py`.
-- **`src/pacman.py` was deleted.** It only had an empty `Pacman` class. The
-  game now lives in `src/game.py`.
-- **The Makefile uses uv.** `make install` runs `uv sync`, and every other
-  rule runs through `uv run`. The test rules (`make menu`, `make demo`...)
-  point to the new paths, e.g. `uv run python -m src.renderer.menu`.
-- **`pyproject.toml`:** `mlx` and `mazegenerator` are now dependencies,
-  installed from the wheels in `vendor/`. This matters because the `mlx` on
-  PyPI is an unrelated package (Apple's machine learning library). mypy now
-  skips both packages, since they have no type information. Before, `mypy
-  --strict` reported an error on each import.
+- **Folders:** the screens and the renderer are in `src/renderer/`, the
+  player in `src/player/`, the ghosts in `src/ghost/`, the game in
+  `src/game.py`. Imports are `from src.renderer.renderer import Renderer`,
+  `from src.renderer.loader import load_level`, etc.
+- **uv:** `make install` runs `uv sync`; every other rule runs through
+  `uv run`. `mlx` and `mazegenerator` are installed from the wheels in
+  `vendor/` (the `mlx` on PyPI is an unrelated package).
+- **mypy** skips `mlx` and `mazegenerator` (they have no type information),
+  so `make lint` and `make lint-strict` work.
+- **`src/messages.py`:** `warning("...")` and `error("...")` print a colored
+  `[WARNING]`/`[ERROR]` tag then normal text, to stderr. Every message in
+  the project uses them.
+- **`assets/sprites/`:** every sprite and font character, as PNG files.
 
 ---
 
-## 2. Changes to `src/renderer/renderer.py`
+## 2. The renderer (`src/renderer/renderer.py`)
 
-### 2.1 The walls are drawn once, not every frame
-**Before:** `draw()` filled everything black and called `_walls()` on every
-frame, which is hundreds of `_rect` calls for walls that never change.
+### 2.1 One image for the whole window
+The image covers the **whole window**: the maze and the HUD bar under it.
+Everything, text included, is drawn into it, then shown with one
+`mlx_put_image_to_window` per frame. MLX's own text (`mlx_string_put`) is no
+longer used: its font can't be scaled, and text drawn on the window piled up
+and flickered.
 
-**Now:** `__init__` draws the black background and the walls once, then
-saves those pixels:
+### 2.2 Fast frames: walls and dots are saved pictures
+- **Walls** never change during a level, so they are drawn **once** and the
+  pixels kept (`_maze`). There is one saved picture per wall color (blue,
+  and white for the level-cleared flash).
+- **Dots** are drawn once into a copy of that (`_board`). When a dot is
+  eaten, only its tile is repainted; anything else redraws them all.
+- Every frame starts by copying that board, then draws the super dots
+  (they blink), ghosts, player, points popup and HUD on top.
+- A frame takes about 1-2 ms to draw (5-10 ms including showing it).
+
+### 2.3 Looks
+- **Walls are hollow:** an outline in blue on the very dark blue floor
+  (`BACKGROUND`), the "42" too. They flash white when a level is cleared.
+- **Dots** are white-beige (`DOT_COLOR`); **super dots** blink slowly
+  (`SUPER_DOT_BLINK`).
+- Colors and animation speeds are constants at the top of the file.
+
+### 2.4 Sprites (see also `src/renderer/sprites.py`)
+- Every sprite is `assets/sprites/<name>.png`; `sprites.SPRITE_NAMES` lists
+  them all. **`load_sprites()`** loads every one when the game starts and
+  stops with one `[ERROR]` per missing/broken file, before any window opens.
+- PNGs must be **RGBA** (not indexed/palette, not interlaced): MLX can't
+  load the other kinds.
+- How a sprite is drawn:
+  1. `_pixels(name)`: the loaded sprite, a grid of colors (`None` =
+     transparent). Loaded once per program, shared by every window.
+  2. `_turned_sprite(name, direction)`: Pac-Man's walk is drawn facing right
+     and turned for the other directions (cached).
+  3. `_sprite_runs(pixels, scale)`: scaled, and grouped into runs of
+     same-colored pixels on a row, so drawing is one fill per run (cached).
+  4. `_blit` (top-left corner) / `_sprite` (centered on a tile): drawn, with
+     optional **recoloring** `{art color: new color}`.
+  5. `_sprite_row(names, ...)`: several sprites side by side as one, for
+     points like 1000 = `score_fruit_1` + `score_fruit_000`.
+- **Recoloring by key color** (exact colors only): every
+  `sprites.GHOST_BODY_KEY` pixel in a ghost sprite takes that ghost's color
+  (`GHOST_COLORS`, in the order of the game's ghosts dict).
+  `sprites.FRIGHTENED_BLINK` recolors the frightened sprite for its warning
+  blink.
+- **Animations:** Pac-Man's walk plays frames 1, 2, 3, 2... only while he
+  moves, so he keeps his last frame against a wall. Ghosts alternate 2
+  frames. Eaten ghosts are blinking eyes. Animations stop during the game's
+  freezes (`paused=True`).
+
+### 2.5 Text: the PNG font
+- One 8x8 PNG per character: `font_A`...`font_Z`, `font_0`...`font_9`, and
+  `font_colon`, `font_exclamation`, etc. for symbols (the full list is
+  `FONT_SYMBOLS` in `sprites.py`). They are drawn in white
+  (`sprites.TEXT_KEY`), which is recolored to each text's color.
+- **`_text(x, y, color, text, scale)`** draws a string, in capitals; a
+  character with no sprite (like a space) leaves a gap.
+- **HUD** (`_hud`): the text scale follows the sprites' scale (smaller if
+  the widest row wouldn't fit); the HUD bar is as tall as its text needs.
+- **Screens** (`_screen`): each one is a list of `(text, color)` lines,
+  centered, as big as fits the window. Every `draw_menu`, `draw_highscores`,
+  `draw_game_over`, `draw_pause`, `draw_instructions` and `draw_banner` now
+  just builds its lines (same text and colors as before) and calls it. They
+  still only redraw when what they show changed.
+
+### 2.6 Scaling to the screen (1080p and 4K)
+- `best_cell_size(level)` asks MLX for the screen size and picks the biggest
+  tile size that's a **multiple of 16** whose window (maze + HUD) fits in
+  90% of the screen (`SCREEN_FILL`). Sprites (16x16 art) are then drawn a
+  whole number of times bigger, so they stay crisp. `Renderer(level)` uses
+  it by default; `Renderer(level, cell_size=32)` forces a size.
+- Walls and the HUD grow with the tiles. Examples: a 21x21 maze gets 32 px
+  tiles on 1080p and 80 px on 4K; a 10x10 maze gets 80 px and 160 px.
+- MLX has no fullscreen, so this is the closest.
+
+### 2.7 `draw()`: what the game passes
 ```python
-self._rect(0, 0, self.width, self.height, BLACK)
-self._walls()
-self.background = bytes(self.buffer)
+draw(player, ghosts, score, lives, level_number, time_left, cheats,
+     frightened_left, *, show_player=True, hidden_ghosts=(),
+     death_frame=None, popup=None, white_walls=False, paused=False)
 ```
-Each frame starts by copying them back with one line,
-`self.buffer[:] = self.background`. That also erases last frame's Pac-Man,
-ghosts and eaten dots, so nothing else changed.
+- `player` and `ghosts` are the game's objects (the ghosts dict); the
+  renderer reads `position`, `prev_coords`, `coords`, `direction`, `mode`.
+- `cheats`: `True` shows **CHEATS ON** in the HUD.
+- `frightened_left`: seconds of frightened time left, for the blink.
+- The keywords are for the freezes: hiding the player/ghosts, a death
+  frame, a points popup (`(sprite names, tile)`), white walls, pausing the
+  animations.
 
-**Results:** the picture is **exactly the same** (the pixels match byte for
-byte), but frames are much faster:
+### 2.8 Fixes
+- **Crash when a second window opened:** every `Renderer` used to create and
+  release its own MLX connection; after `mlx_release`, the next window
+  segfaulted as soon as it drew text (no traceback, only `make: Error 139`).
+  Now there is **one connection for the whole program** (`_connection`),
+  never released; each screen still gets its own window.
+- **Keys only counted when released:** this MLX's `mlx_key_hook` fires on
+  key **release**. `run()` now hooks the key **press** event instead
+  (`mlx_hook` event 2), so a turn pressed early counts right away.
 
-| Maze | Before | After |
+### 2.9 Rules for creating screens
+(Also in the docstring of `Game.run`.)
+- One `Renderer` = one window = one `run()`. When its loop ends, `run()`
+  destroys that window, so every screen gets a **new** `Renderer`:
+  `Banner(Renderer(level), ...)`.
+- Create each `Renderer` right before running it: the window opens in
+  `__init__`.
+- Pass the level being played, so every window has the same size.
+- `run()` returns on `stop()`, ESC or the window's X button: set the
+  result **before** calling `stop()` to know why it ended.
+
+---
+
+## 3. The loader (`src/renderer/loader.py`)
+- **Start tile:** the player starts on the open tile **closest to the
+  middle**. Before, in even-sized mazes from 14 up the middle was inside the
+  "42" (closed on all sides), so those levels were unplayable. The
+  self-test (`uv run python -m src.renderer.loader`) checks 84 sizes.
+- **The generator's warning is hidden** (`redirect_stdout`); the config
+  prints one clear warning per level too small for the "42" instead.
+- **`LevelData.get_walls(tile)`** returns the directions that have a wall,
+  e.g. `(NORTH, WEST)`. `Direction` is the type of `NORTH`, `EAST`...
+- Checked: every wall is closed from both sides, and every tile outside the
+  "42" is reachable, so a normal wall check is enough.
+
+---
+
+## 4. Config and parser
+- **Seeds:** level 1 uses `config.seed`; the other levels get a random seed
+  each game (the subject asks for random mazes after level 1). The game uses
+  its own `random.Random()`, because the maze generator calls `random.seed`
+  on Python's shared one.
+- **One bad value no longer resets the whole config:** a bad key falls back
+  to its own default, a bad level is skipped, with one `[ERROR]` each.
+  Invalid JSON or an unreadable file uses all the defaults. JSON errors say
+  the line and column.
+- `levels` needs at least 1 level, and sizes at least 2x2 (smaller mazes
+  break the generator).
+
+---
+
+## 5. The player (`src/player/player.py`)
+- `on_key(code)` only remembers the direction asked for (arrows and WASD,
+  any case).
+- `update(dt)` moves **one tile every `TICK`** seconds (0.16):
+  - he goes straight by himself; **every turn needs a key**, pressed
+    possibly a few tiles early (kept until it can be taken, then forgotten);
+  - he **never turns back**, except in a dead end;
+  - at a wall with no usable key, he waits.
+- `position` is where to **draw** him: it slides between `prev_coords` and
+  `coords` as the tick timer fills, for smooth walking. The game logic only
+  uses the whole tiles in `coords`.
+
+---
+
+## 6. The ghosts (`src/ghost/`)
+
+### 6.1 `ghost.py`: what all ghosts share
+- `Ghost` is an abstract class: movement, the timer, walls, modes and
+  respawning are shared; each ghost class only writes `choose(...)`, which
+  picks a direction while chasing.
+- **Modes:** `CHASE`, `SCATTER`, `FRIGHTENED`, `EATEN`.
+  - **`ModeCycle`:** the CHASE/SCATTER timer (`CYCLES`), **one per level for
+    all ghosts**, owned by the game.
+  - `FRIGHTENED` and `EATEN` belong to each ghost, so one can be eaten while
+    the others are still frightened.
+- **Movement rules:** never turn back, except in a dead end or on the first
+  move after a mode change (then turning back is *allowed*, not forced).
+- **Shared moves:** `scatter()` (back to its corner, then wander near it),
+  `frightened()` (random), `towards(dirs, target)`, `towards_home(dirs)`
+  (real walking distance, so walls can't trap it).
+- **Eaten:** eyes rush home (`EATEN_SPEEDUP` times faster), wait there
+  `RESPAWN_DELAY` seconds (and until Pac-Man isn't on that tile), then come
+  back normal.
+- `follows_scatter()`: a ghost can opt out of scattering (Blinky when
+  `angry`).
+
+### 6.2 `g_personality.py`
+`Blinky`, `Pinky`, `Inky`, `Clyde`: each one's `choose`.
+
+---
+
+## 7. The game (`src/game.py`)
+
+### 7.1 Each frame (`on_frame`)
+1. `dt` = time since the last frame.
+2. The player moves; dots and super dots are eaten (points:
+   `PACGUM_P`, `S_PACGUM_P`).
+3. A super dot makes every non-eaten ghost `FRIGHTENED` for
+   `FRIGHTENED_TIME` seconds; the CHASE/SCATTER cycle pauses meanwhile.
+4. Each ghost moves; then **collisions**: same tile, or swapped tiles in
+   the same tick.
+   - frightened ghost: eaten, points double each time (`GHOST_P`);
+   - eaten ghost: nothing;
+   - normal ghost: death.
+5. All dots gone: the level is cleared.
+6. `draw()`.
+
+### 7.2 Freezes (`phase`)
+Everything except `PLAYING` is a short sequence where nothing moves and the
+level clock is paused (`frozen_frame`):
+
+| Phase | What happens |
+|---|---|
+| `DYING` | 1 s frozen, ghosts disappear, 11 death frames, a life is lost, the level restarts (dots eaten stay eaten) or game over |
+| `EATING` | 1 s: the eaten ghost and Pac-Man hidden, its points shown; then the game goes on and its eyes appear |
+| `CLEARED` | characters hidden, 0.5 s frozen, walls flash for 1 s, next level |
+
+The timings are constants at the top of `game.py`.
+
+### 7.3 The whole game (`run`)
+For each level: a new `Player` (same lives), new ghosts in the corners, a
+`LEVEL n / READY!` banner, then the level. After the last level (or the
+last life), the game over screen. Its name isn't saved yet.
+
+### 7.4 Temporary: N skips the level
+In `Game.on_key`, marked **TEMPORARY**: pressing N removes every dot, so the
+next frame sees the level as cleared. It's a stand-in for the level-skip
+cheat; replace it when the cheats exist.
+
+---
+
+## 8. Adding the cheats
+
+Nothing is decided about how the cheats are built; this is where they
+connect, so any design fits.
+
+### 8.1 What exists today
+- `src/cheats.py`: a `Cheats` class that only toggles `enabled` with C. Its
+  `on_key` returns `True` when it used the key. **Nothing uses it yet.**
+- `Game` has `self.cheats: bool = False`, passed to `renderer.draw()`:
+  `True` shows **CHEATS ON** in the HUD.
+- The temporary N level skip (7.4).
+
+### 8.2 Keys already taken
+| Key | Used by |
+|---|---|
+| arrows, WASD (both cases) | moving |
+| ESC | the renderer: closes the window (never reaches `on_key`) |
+| C | `cheats.py` (the toggle, not wired in yet) |
+| N | the temporary level skip |
+
+Any other letter: `ord("x")` gives its code. Accept the capital too, for
+Caps Lock.
+
+### 8.3 Where each cheat connects
+
+**The key:** in `Game.on_key`, **before** `self.player.on_key(code)`, and
+`return` when it was a cheat key (the N skip shows the pattern). Remember
+the cheat in an attribute set up in `Game.__init__` (`self.cheats` is
+already there). Only act while `self.phase == PLAYING`, so a cheat can't
+break a freeze.
+
+| Cheat (subject VI.5) | Where it acts | How |
 |---|---|---|
-| 10x10 | 3.8 ms | 2.3 ms |
-| 21x21 | 13.9 ms | 6.4 ms |
-| 30x30 | 32.8 ms | 12.2 ms |
+| **Level skip** | `Game.on_key` | what N does now: clear `pacgums` and `super_pacgums`; the clear sequence follows |
+| **Extra lives** | anywhere | `self.player.lives += 1` (the HUD shows it) |
+| **Invincibility** | `on_frame`, the ghost loop | the last branch ("A normal ghost") starts `DYING`: skip it while invincible (`continue`) |
+| **Ghost freeze** | `on_frame`, the ghost loop | don't call `ghost.update(...)` while frozen (collisions still run, so decide if frozen ghosts can still kill) |
+| **Increased speed** | `player.py` | `TICK` is a constant used in `update` and `position`; make it an attribute (e.g. `self.tick`) that `Game` can lower. `GHOST_TICK` is computed from `TICK` when the game starts, so the ghosts keep their speed |
+| **CHEATS ON** in the HUD | `Game.draw` | pass `True` as `cheats` while cheat mode is on |
 
-At 30x30 the old version was too slow for 60 frames per second (about
-16 ms per frame).
-
-**Watch out:** the saved walls belong to the level given to
-`Renderer(level)`. If you ever change `renderer.level` on an existing
-renderer, the old walls stay on screen. Creating a new `Renderer` per level,
-which the game does, is fine.
-
-### 2.2 The HUD text no longer piles up
-**The bug:** the image only covers the maze, and the HUD text is written
-directly on the window, in the bar below. Nothing ever erased that bar, so
-every frame wrote the new score and time **on top of the old text**, and the
-digits became unreadable as they changed. The text was also redrawn every
-frame, which made it flicker.
-
-**The fix:**
-- **A black image the size of the bar,** `self.hud_img`, made in
-  `__init__`. It's filled with opaque black, because an empty image is
-  invisible (alpha = 0).
-- **`draw()` only redraws the HUD when it changed,** using your
-  `last_screen` check from the menus with the state
-  `("game", rows, cheats)`. When the text changes, it puts the black image
-  over the bar (which erases the old text) and then writes the new text. It
-  also redraws when the window was uncovered or after a menu.
-- **`run()` destroys `hud_img`** with the other image.
-
-In a test over 60 frames, the HUD was erased and redrawn **once** when
-nothing changed, and once each time the score or time changed.
-
-**Watch out:** `draw()` now `return`s early, after the maze but before the
-HUD text, when the HUD hasn't changed. If you add something to `draw()`,
-put it **before** the HUD part. The old
-`self.last_screen = None  # so menus redraw when we return` line is gone: the
-menus still redraw, because `("game", ...)` is never equal to a menu's state.
-
-### 2.3 The crash when opening a second window
-**The bug:** every `Renderer` called `mlx_init()`, and `run()` ended with
-`mlx_release()`. After a release, **any window opened later segfaulted as
-soon as it drew text** (in `mlx_string_put`). It's a crash in MLX's C code,
-so Python printed no traceback, only `make: *** Error 139`.
-
-It never showed up before because each screen file opens only one window
-when run on its own (`make menu`, `make demo`...). The game is the first
-code that opens several in a row: banner → level → banner → ... I tested
-your last commit and it crashes the same way, so it isn't from these other
-changes.
-
-**The fix: one MLX connection for the whole program.**
-```python
-_shared: tuple[Mlx, object] | None = None
-
-def _connection() -> tuple[Mlx, object]:
-    global _shared
-    if _shared is None:
-        lib = Mlx()
-        _shared = (lib, lib.mlx_init())
-    return _shared
-```
-- **`__init__`** uses `self.lib, self.mlx = _connection()` instead of
-  creating its own.
-- **Each screen still gets its own window and images,** and `run()` still
-  destroys them when its loop ends.
-- **`mlx_release()` is never called.** The system cleans up the connection
-  when the program exits.
-
-**Tested in real windows:** banner → level → banner → level → banner →
-level → game over screen, each closing by itself, with no crash. `make run`
-now gets past the first banner.
-
-### 2.4 Small things
-- `self.last_screen` is typed `tuple[object, ...] | None` (`--strict` wants
-  to know what the tuple contains).
-- The `src.renderer.loader` import is split over two lines (line length).
+### 8.4 Won't it break the ghosts?
+No, as long as cheats act in `Game`: `Game` decides whether ghosts move and
+handles collisions, so `Ghost` never needs to know about cheats, and the
+cheats never need the ghosts' code.
 
 ---
 
-## 3. Changes to `src/renderer/loader.py`
-
-### 3.1 The player started inside the "42"
-**The bug:** `start = (width // 2, height // 2)` didn't check whether that
-tile is `SOLID`. In square mazes with an **even size from 14 up**, the
-middle is part of the "42", so Pac-Man started inside a block closed on all
-four sides and could never move. With the default levels, **14, 16 and 18
-were unplayable.** Odd sizes were fine, because the middle is in the gap
-between the 4 and the 2.
-
-**The fix:** start on the open tile closest to the middle:
-```python
-middle_x, middle_y = width // 2, height // 2
-start = min(((x, y) for y in range(height) for x in range(width)
-             if walls[y][x] != SOLID),
-            key=lambda tile: (abs(tile[0] - middle_x)
-                              + abs(tile[1] - middle_y)))
-```
-- **The distance** is steps sideways plus steps up/down. If the middle is
-  open, it's 0 away and wins, so **odd sizes start exactly where they did**
-  (15x15 is still `(7, 7)`, 21x21 still `(10, 10)`).
-- **Even sizes** now start next to the "42": 14x14 at `(6, 7)`, 16x16 at
-  `(7, 8)`...
-- **On a tie,** `min` keeps the first one it finds, so the start is always
-  the same for a given maze.
-- **The self-test** (`uv run python -m src.renderer.loader`) now also checks
-  84 mazes: every width from 3 to 30, square and with heights 10 and 15.
-
-### 3.2 The generator's warning is hidden
-For mazes smaller than **14x10**, the generator prints `MazeGenerator
-Warning: maze is too small to add '42' in it` **every time** it makes one.
-With the default levels that's 4 lines each time a game starts. `load_level`
-now hides it:
-```python
-with contextlib.redirect_stdout(io.StringIO()):
-    walls = MazeGenerator((width, height), perfect=False, seed=seed).maze
-```
-`io.StringIO()` is a fake file in memory, and `redirect_stdout` sends every
-`print()` into it, only inside the `with` block. That's the generator's only
-output, so nothing else is lost. The config prints a clearer message instead
-(section 4).
-
-### 3.3 New: `LevelData.get_walls()` and `Direction` (by Ricardo)
-```python
-Direction: TypeAlias = int     # NORTH, EAST, SOUTH or WEST
-
-def get_walls(self, tile: tuple[int, int]) -> tuple[Direction, ...]:
-    """Return what directions a wall is at from a tile"""
-```
-`level.get_walls((3, 5))` returns the directions that have a wall, e.g.
-`(1, 8)` for north + west. The player uses it to check moves, and the ghosts
-can use it too. It was checked against all 441 tiles of a 21x21 maze.
-
-### 3.4 Also checked: walls are consistent
-In 420 generated mazes, every wall is closed from **both** sides, and every
-border tile has its outer wall. So a normal wall check is enough to stop
-Pac-Man from walking into the "42" or out of the maze.
-
----
-
-## 4. Config, parser and messages
-
-### 4.1 Seeds (subject VI.1)
-The subject says the first level uses a fixed seed and *"each subsequent
-level is composed of a maze randomly generated"*. So `Game` uses
-`config.seed` for level 1 and a random seed for every other level.
-
-**One catch:** `MazeGenerator` calls `random.seed(...)` on Python's shared
-`random` module, which resets it every time a maze is made. With the shared
-module, the "random" levels came out **identical every game**. `Game` uses
-its own `random.Random()` instead, which the generator can't reset. In a
-test, two games had the same level 1 and different levels 2 to 10.
-
-`seed` now has `ge=1`: the generator treats `0` as "pick any random maze",
-which would make level 1 random too.
-
-### 4.2 One clear warning for small levels (`config.py`)
-A `@model_validator(mode="after")` on `Config` prints one line per level
-smaller than **14x10** (`FT_MIN_WIDTH, FT_MIN_HEIGHT`), then continues. The
-level is still played, just without the "42":
-```
-[WARNING] level 2 (11x11) is too small for the '42' (needs at least 14x10), it will have no '42'
-```
-
-### 4.3 One bad value no longer resets the whole config (`parser.py`)
-**Before:** any invalid value gave you **every** default.
-
-**Now** (the subject says *"clamp to safe defaults, log a clear message, and
-continue"*), `parser()` validates, removes **only** what's invalid with one
-message each, and validates again until it passes:
-- **A bad key** (e.g. `"lives": -5`) uses its own default, and every other
-  key is kept.
-- **A bad level** is skipped, and the other levels are still played.
-- **If no level is left** (or `levels` is empty), it uses the default
-  levels. `levels` has `min_length=1` for that, because an empty list would
-  have crashed the game.
-- **Unknown keys are ignored** (pydantic does that).
-- **Invalid JSON, an unreadable file, or a file that isn't a `{...}`
-  object** still use all the defaults. JSON errors now say the line and
-  column. To keep those right, `remove_comments` leaves an empty line where
-  a comment was instead of removing it.
-
-```
-[ERROR] lives: Input should be greater than or equal to 1 (got -5), using 3
-[ERROR] level 2, width: Input should be a valid integer, ... (got 'big'), this level is skipped
-[ERROR] config.json is not valid JSON (Expecting property name ... at line 5, column 1), using all the defaults
-```
-
-### 4.4 `src/messages.py` (new)
-```python
-warning("...")   # yellow [WARNING], then normal text
-error("...")     # red [ERROR], then normal text
-```
-Only the tag is colored now (before, the whole line was yellow), and they
-print to stderr. Every message in the project uses them, including
-"Interrupted, aborting..." in `pac-man.py`. Run `uv run python -m
-src.messages` to see both.
-
----
-
-## 5. What Ricardo built
-
-### 5.1 `src/player/player.py`: the player
-- **`on_key(code)`** only remembers the direction asked for, in
-  `self.wanted`. Arrows and WASD (lowercase and uppercase) are supported.
-- **`update(dt)`** moves Pac-Man **one tile every `TICK` (0.20 s)**:
-  1. adds `dt` to `self.timer`, and does nothing until it reaches `TICK`
-     (then subtracts `TICK`, so leftover time isn't lost);
-  2. if the wanted direction has no wall, that becomes the current
-     direction. That's how pressing a turn early works: he keeps going until
-     the turn opens, then takes it;
-  3. moves one tile in the current direction if there's no wall there.
-- **`self.coords`** is a `(x, y)` tuple of ints, which goes straight into
-  `renderer.draw()`. **`self.lives`** is carried from level to level.
-
-**Tested:** every key moves the right way, and with random keys on 20 mazes
-(10,000 updates) he never went through a wall.
-
-### 5.2 `src/game.py`: the game
-**Each frame (`on_frame`):**
-1. `dt` = time since the last frame, from `time.monotonic()`;
-2. `player.update(dt)`;
-3. **eating:** if Pac-Man's tile is in `pacgums` or `super_pacgums`, the dot
-   is removed and the score goes up by `points_per_pacgum` /
-   `points_per_super_pacgum`. A super pacgum also sets `self.super = True`
-   (for the ghosts later);
-4. **level won** when both sets are empty: `self.result` is set to `WIN`
-   (or `ENDED` on the last level), then `renderer.stop()`;
-5. `renderer.draw(...)` with the player, the ghost starts, the score, lives,
-   level number, time left and the cheats flag.
-
-**The whole game (`run`)**, for each level:
-1. a new `Player` (same lives as before);
-2. `Banner(Renderer(level), "LEVEL n", "READY!").run()`;
-3. a new `Renderer` for the level, and the timers are reset;
-4. `renderer.run(...)`, then `self.result` says why it ended: `ON_GOING`
-   means the user quit (ESC/X), so return without the game over screen;
-   `LOST` stops the levels (nothing sets it yet); otherwise the next level.
-
-After the last level: `GameOver(Renderer(level), won, score).run()`, which
-returns the name typed (or `None` on ESC). **Saving it to the highscores
-file is still a TODO.**
-
-The levels are all generated once, in `Game.__init__`, so nothing slow
-happens between two windows.
-
-### 5.3 `pac-man.py`
-`main()` reads the config, creates a `Game` and runs it. Before, it only
-printed the config.
-
-### 5.4 How screens are created (the rules)
-These are also in the docstring of `Game.run`:
-- **One `Renderer` = one window = one `run()`.** When the loop ends,
-  `run()` destroys the window, so a `Renderer` can never run twice. Every
-  screen gets a new one: `Banner(Renderer(level), ...)`.
-- **Create each `Renderer` right before running it.** The window opens in
-  `__init__`, so creating it early leaves an empty window behind the screen
-  that's showing.
-- **Pass the level being played,** so all windows have the same size.
-- **`run()` blocks** until `stop()`, ESC or the window's X. ESC and X also
-  end it, so set `self.result` **before** calling `stop()` to know why it
-  ended.
-
----
-
-## 6. Where the cheats can plug in
-
-The cheats aren't written yet, and **how to make them is up to you**. This
-section is only a guide to the places in `Game` where they can connect, so
-whatever design you pick, it fits without rewriting the game loop. The
-comment in `Game.on_key` points here.
-
-**What exists today:**
-- `src/cheats.py` has a `Cheats` class that only toggles `enabled` with the
-  C key. Its `on_key` returns `True` when it used the key. Nothing uses it
-  yet.
-- `Game` has `self.cheats: bool = False`, which nothing changes. It's only
-  passed to `renderer.draw()`, which shows "CHEATS ON" when it's `True`.
-
-You can build on `Cheats`, replace it, or do something else entirely.
-i recomend replacing the bool with the cheats class instance and inside it have the bool
-so it can be passed to draw().
-
-### 6.1 The four places in `Game` a cheat can connect
-Every cheat needs some of these, whatever the design:
-
-| What | Where in `Game` | Why there |
-|---|---|---|
-| **Reading the key** | `on_key(code)` | every key goes through it. Check cheat keys **before** `self.player.on_key(code)`, and `return` when it was a cheat key, so it's never also a move |
-| **Remembering it** | an attribute set up in `__init__`, e.g. `self.cheats` | `on_key` and `on_frame` both need it. `self.cheats` is already passed to `draw()`, so it's a natural place |
-| **Doing what it changes** | `on_frame` | it runs every frame and has the level, the player, the score and the renderer |
-| **Showing it's on** | the last argument of `renderer.draw()` | it only needs a `bool`: `True` shows "CHEATS ON" in the HUD |
-
-So a design that only fits these four places can be added to `Game`
-without changing how the levels, the player or the screens work.
-
-For example, if you go with an object, the shape would be:
-```python
-def on_key(self, code: int) -> None:
-    if <your cheats>.handles(code):      # whatever name/design you choose
-        return
-    self.player.on_key(code)
-```
-and the `bool` for `draw()` comes from whatever your design stores.
-
-### 6.2 Keys that are already taken
-- **Arrows:** `65361` to `65364`
-- **WASD:** `119 97 115 100`, and with Shift/Caps Lock `87 65 83 68`
-- **C:** `99` and `67` (the current cheat toggle in `src/cheats.py`)
-- **ESC** never reaches `on_key`: the renderer closes the window itself.
-
-For any other letter, `ord("n")` gives its code. Accept the uppercase one
-too (`ord("N")`) so it works with Caps Lock.
-
-### 6.3 Where each cheat from the subject would act
-This is where each suggested cheat (subject VI.5) touches the game, not how
-to store it:
-
-| Cheat | What it changes in `Game` | Ready? |
-|---|---|---|
-| **Level skip** | the same thing as clearing the level in `on_frame`: set `self.result`, call `self.renderer.stop()`, `return`. That code is only in one place now, so it could become a small method that both use | yes |
-| **Extra lives** | `self.player.lives` (it carries over to the next level) | yes |
-| **Increased speed** | how often the player moves: `TICK` in `player.py` is a constant now, so it needs to become an attribute (e.g. `self.tick`) that `Game` can change | needs that small change |
-| **Invincibility** | the ghost collision check: skip losing a life while it's on | not yet: the collision isn't written |
-| **Ghost freeze** | the ghosts' `update` calls in `on_frame`: skip them while it's on | not yet: the ghosts aren't written |
-
-### 6.4 Will it break the ghosts?
-No, as long as the cheats act in `Game` and not inside the ghosts:
-- **The ghosts don't need to know about cheats.** `Game` decides whether to
-  call their `update` (freeze) and handles the collision (invincibility),
-  so `Ghost` doesn't need to import anything from the cheats.
-- **The cheats don't need the ghosts either.** They only change what
-  `Game` does.
-
----
-
-## 7. Still to do / known issues
-- **Ghosts:** they're drawn at their starting corners and don't move yet.
-  No death, no frightened mode. `self.super` is set but never turned off.
-- **`LOST` is never set,** so you can't lose a game yet.
-- **Running out of time** isn't handled. The HUD shows the time, but nothing
-  happens at 0. The team still needs to decide what should happen (lose a
-  life? the game?).
-- **Highscores aren't saved.** The name from `GameOver` is ignored (the
-  `noqa: F841` in `game.py` is temporary).
-- **The window closes and reopens** between screens (one window per
-  screen). A single window for the whole game would need one `run()` and a
-  window sized for the biggest level, which is a bigger change to all the
-  screens.
-- **`Banner` closes on any key, including ESC,** and returns nothing, so the
-  game can't tell "skip" from "quit".
-- **`mlx_key_hook` may fire on key release** (it does in classic minilibx),
-  which can make movement feel slightly late. `mlx_hook(win, 2, 1, ...)`
-  (KeyPress) would fix it if it does.
-- if its not too annoying we can change the window mechanics to one windows that
-  fullscreens (might be to hard)
+## 9. Still to do / known issues
+- **Fruits:** the sprites (`fruit_1`-`8`, fruit scores) and
+  `sprites.score_sprites` / `FRUIT_POINTS` exist; the mechanics are being
+  written.
+- **The time limit:** the HUD shows it, but nothing happens at 0.
+- **Highscores** aren't saved: the name typed after a game over is ignored
+  (the `noqa: F841` in `game.py` is temporary).
+- **Blinky's `angry`** is never turned on.
+- **Cheats** (section 8).
+- **`make lint`:** flake8 reports long lines and blank-line spacing in
+  `src/ghost/`, `game.py` and `player.py`.
+- **`data/config.json`** has test levels (up to 1000x1000), not real ones.
+- **Text:** with one width per character, narrow ones like `:` leave space
+  around them.
