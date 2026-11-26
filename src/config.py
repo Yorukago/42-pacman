@@ -10,8 +10,8 @@ FT_MIN_WIDTH, FT_MIN_HEIGHT = 14, 10
 
 
 class Level(BaseModel):
-    width: int = Field(ge=1)
-    height: int = Field(ge=1)
+    width: int = Field(ge=2)
+    height: int = Field(ge=2)
 
 
 # Used when the config has no (valid) levels: 10 levels, growing mazes
@@ -24,9 +24,6 @@ class Config(BaseModel):
     # falls back to the default levels instead of a game with no levels.
     levels: list[Level] = Field(default=DEFAULT_LEVELS, min_length=1)
     lives: int = Field(default=3, ge=1)
-    points_per_pacgum: int = Field(default=10, ge=0)
-    points_per_super_pacgum: int = Field(default=50, ge=0)
-    points_per_ghost: int = Field(default=200, ge=0)
     seed: int = Field(default=4242, ge=1)
     level_max_time: float = Field(default=90.0, ge=1.0)
 
