@@ -21,7 +21,7 @@ mazegenerator = { path = "vendor/mazegenerator-2.1.0-py3-none-any.whl" }
 
 [tool.mypy]
 plugins = ["pydantic.mypy"]
-exclude = ["data/", ".venv/", "moulinette"]
+exclude = ["data/", ".venv/", "mazegenerator/", "vendor/"]
 
 # The vendored wheels have no type information (no stubs or py.typed),
 # so mypy can't check them: skip them instead of reporting an error.
