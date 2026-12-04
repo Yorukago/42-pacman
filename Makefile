@@ -9,6 +9,10 @@ install:
 run:
 	$(PYTHON) pac-man.py $(CONFIG)
 
+# Same, but Pac-Man can turn back anywhere (easier to test)
+run-free:
+	$(PYTHON) pac-man.py --free-turns $(CONFIG)
+
 debug:
 	$(PYTHON) -m pdb pac-man.py $(CONFIG)
 
@@ -47,4 +51,4 @@ win:
 demo:
 	$(PYTHON) -m src.renderer.renderer
 
-.PHONY: install run debug clean fclean lint lint-strict menu game-over pause win demo cheats
+.PHONY: install run run-free debug clean fclean lint lint-strict menu game-over pause win demo cheats

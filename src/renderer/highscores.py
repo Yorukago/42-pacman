@@ -1,11 +1,12 @@
+from src.config import Highscores
 from src.renderer.renderer import Renderer
 
 
-class Highscores:
+class HighscoresMenu:
     """Full-screen top 10: a list of (name, score), best first."""
 
     def __init__(self, renderer: Renderer,
-                 highscores: list[tuple[str, int]]) -> None:
+                 highscores: Highscores) -> None:
         self.renderer = renderer
         self.highscores = highscores
 
@@ -24,6 +25,8 @@ if __name__ == "__main__":
     import sys
     from src.renderer.loader import load_level
     # "python -m src.highscores empty" shows the no-scores version
-    scores = [("YORU", 12000), ("RICARDO", 9500), ("BOB", 300)]
-    Highscores(Renderer(load_level(10, 10)),
-               [] if "empty" in sys.argv else scores).run()
+    scores = Highscores()
+    if "empty" not in sys.argv:
+        for name, score in (("YORU", 12000), ("RICARDO", 9500), ("BOB", 300)):
+            scores.add_score(name, score)
+    HighscoresMenu(Renderer(load_level(10, 10)), scores).run()

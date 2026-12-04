@@ -1,3 +1,4 @@
+from src.config import Highscores
 from src.renderer.renderer import Renderer
 
 KEY_UP, KEY_DOWN, KEY_ENTER, KEY_KP_ENTER = 65362, 65364, 65293, 65421
@@ -6,7 +7,7 @@ KEY_W, KEY_S = 119, 115
 
 class Menu:
     def __init__(self, renderer: Renderer,
-                 highscores: list[tuple[str, int]]) -> None:
+                 highscores: Highscores) -> None:
         self.renderer = renderer
         self.highscores = highscores
         self.options = ["START GAME", "VIEW HIGHSCORES", "INSTRUCTIONS",
@@ -40,7 +41,7 @@ class PauseMenu(Menu):
     """
 
     def __init__(self, renderer: Renderer) -> None:
-        super().__init__(renderer, [])
+        super().__init__(renderer, Highscores())
         self.options = ["RESUME", "MAIN MENU"]
 
     def on_frame(self, renderer: Renderer) -> None:
@@ -53,5 +54,7 @@ if __name__ == "__main__":
     if "pause" in sys.argv:
         print(PauseMenu(Renderer(load_level())).run())
     else:
-        scores = [("YORU", 12000), ("RICARDO", 9500), ("BOB", 300)]
+        scores = Highscores()
+        for name, score in (("YORU", 12000), ("RICARDO", 9500), ("BOB", 300)):
+            scores.add_score(name, score)
         print(Menu(Renderer(load_level()), scores).run())

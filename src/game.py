@@ -5,21 +5,29 @@ import time
 
 from src.player.player import Player, TICK
 from src.ghost.ghost import ModeCycle, Ghost, EATEN, FRIGHTENED
-from src.renderer.renderer import Renderer
+from src.renderer.renderer import Renderer, KEY_ESC
+from src.renderer.menu import (KEY_UP, KEY_DOWN, KEY_W, KEY_S, KEY_ENTER,
+                               KEY_KP_ENTER)
 from src.renderer.loader import LevelData, load_level
 from src.renderer.banner import Banner
 from src.renderer.game_over import GameOver
 from src.renderer.sprites import score_sprites
-from src.config import Config
+from src.config import Config, Highscores
 from src.cheats import Cheats
+from src.fruits import Fruit
 
 FRIGHTENED_TIME = 6.0     # seconds ghosts stay frightened after a super pacgum
-GHOST_TICK = TICK * 80 / 75   # ghosts move at 75/80 of Pac-Man's speed
+GHOST_SPEED = 0.85        # ghosts' speed, as a part of Pac-Man's
+GHOST_TICK = TICK / GHOST_SPEED   # seconds per tile for the ghosts
 PACGUM_P = 10
 S_PACGUM_P = 50
+# A ghost touches Pac-Man when their centers, where they are DRAWN, are
+# closer than this (in tiles, on both axes). Both sprites are drawn 0.75
+# of a tile wide (renderer.CHARACTER_SIZE) and fill most of it.
+HIT_DISTANCE = 0.65
 GHOST_P = 200   # first ghost of a frightened time; doubles for each next
 
-ON_GOING, WIN, LOST, ENDED, DEAD = 0, 1, 2, 3, 4
+ON_GOING, WIN, LOST, ENDED, DEAD, MENU = 0, 1, 2, 3, 4, 5
 GAME_STATUS: TypeAlias = int
 
 # What on_frame is doing. Everything except PLAYING is a short sequence on a
@@ -35,11 +43,44 @@ CLEAR_FREEZE = 0.5        # level cleared: seconds frozen before the flashing
 CLEAR_FLASH = 1.0         # then seconds of walls flashing blue/white
 FLASH_TIME = 0.2          # seconds per blue or white step of the flashing
 
+# The pause screen (ESC), drawn in the level's own window
+PAUSE_OPTIONS = ["RESUME", "MAIN MENU"]
+
+
+class Levels:
+    """The levels' mazes, each generated the first time it is needed.
+
+    Use it like a list: levels[i], len(levels). Generating a big maze takes
+    a while (1000x1000: about 12 s), so making them all when the Game is
+    created left the screen empty for that long before the menu. The
+    seeds are still chosen up front, so the levels don't change.
+    """
+
+    def __init__(self, config: Config, rng: random.Random) -> None:
+        self.sizes = [(level.width, level.height) for level in config.levels]
+        # Level 1 uses the config seed, the others a random one (VI.1)
+        self.seeds = [config.seed if index == 0
+                      else rng.randrange(1, 2 ** 31)
+                      for index in range(len(self.sizes))]
+        self.loaded: dict[int, LevelData] = {}
+
+    def __getitem__(self, index: int) -> LevelData:
+        if index not in self.loaded:
+            width, height = self.sizes[index]
+            self.loaded[index] = load_level(width, height,
+                                            self.seeds[index])
+        return self.loaded[index]
+
+    def __len__(self) -> int:
+        return len(self.sizes)
+
 
 class Game:
-    def __init__(self, config: Config) -> None:
+    def __init__(self, config: Config, highscores: Highscores, *,
+                 free_turns: bool = False) -> None:
         self.config: Config = config
-        self.levels: list[LevelData] = []
+        # --free-turns: Pac-Man may turn back anywhere (see Player)
+        self.free_turns: bool = free_turns
         self.level: int = 0
         self.score: int = 0
         self.super: bool = False
@@ -55,21 +96,23 @@ class Game:
         self.end_result: GAME_STATUS = ON_GOING  # result after CLEARED
         self.eaten_ghost: str = ""    # EATING: hidden while its points show
         self.popup: tuple[list[str], tuple[float, float]] | None = None
+        # ESC pauses: nothing moves and the pause screen is drawn instead
+        self.paused: bool = False
+        self.pause_selected: int = 0  # index in PAUSE_OPTIONS
         # CHASE/SCATTER cycle shared by all ghosts, restarted every level
         self.cycle: ModeCycle = ModeCycle()
 
-        # Level 1 uses the config seed, the others a random one (subject VI.1).
         # Own generator: MazeGenerator calls random.seed(), which would make
         # the shared random module give the same "random" seeds every game.
         self.rng = random.Random()
-        for index, level in enumerate(config.levels):
-            seed = (config.seed if index == 0
-                    else self.rng.randrange(1, 2 ** 31))
-            self.levels.append(load_level(level.width, level.height, seed))
+        # Each maze is only generated when its level is reached (see Levels)
+        self.levels: Levels = Levels(config, self.rng)
+        self.highscores = highscores
 
         # Created once, here, so its lives carry over between levels and
         # deaths (run() only gives it a new level and puts it at the start).
-        self.player: Player = Player(self.levels[self.level], config.lives)
+        self.player: Player = Player(self.levels[self.level], config.lives,
+                                     free_turns)
 
     @property
     def time_left(self) -> float:
@@ -79,6 +122,13 @@ class Game:
         # Called by the renderer once per key (ESC never gets here: the
         # renderer closes the window itself). Only save what was asked for
         # here; the game reacts to it in on_frame.
+        # The pause screen takes every key while it shows.
+        if self.paused:
+            self.pause_key(code)
+            return
+        if code == KEY_ESC:
+            self.paused, self.pause_selected = True, 0
+            return
         # Cheat keys come first, so they are never also a move.
         if self.cheats.on_key(code):
             return
@@ -94,19 +144,40 @@ class Game:
                 return
         self.player.on_key(code)
 
+    def pause_key(self, code: int) -> None:
+        """A key on the pause screen: up/down choose, Enter picks, ESC
+        resumes."""
+        if code in (KEY_UP, KEY_W):
+            self.pause_selected = ((self.pause_selected - 1)
+                                   % len(PAUSE_OPTIONS))
+        elif code in (KEY_DOWN, KEY_S):
+            self.pause_selected = ((self.pause_selected + 1)
+                                   % len(PAUSE_OPTIONS))
+        elif code == KEY_ESC:
+            self.paused = False
+        elif code in (KEY_ENTER, KEY_KP_ENTER):
+            self.paused = False
+            if PAUSE_OPTIONS[self.pause_selected] == "MAIN MENU":
+                self.result = MENU
+                self.renderer.stop()
+
     def on_frame(self, renderer: Renderer) -> None:
         now = time.monotonic()
         dt = now - self.last
         self.last = now
         level = self.levels[self.level]
+        if self.paused:
+            # Like the frozen phases: the level's clock doesn't run. dt
+            # still counts here, so resuming doesn't make everything jump.
+            self.level_time += dt
+            renderer.draw_pause(PAUSE_OPTIONS, self.pause_selected)
+            return
         if self.phase != PLAYING:
             self.phase_time += dt
             self.level_time += dt    # the level's clock doesn't run either
             self.frozen_frame()
             return
 
-        # Where Pac-Man was before moving, to catch a ghost passing through him
-        player_before = self.player.coords
         self.player.tick = TICK / 2 if self.cheats.fast else TICK
         self.player.update(dt)
 
@@ -137,15 +208,10 @@ class Game:
             self.cycle.update(dt)
 
         for name, ghost in self.ghosts.items():
-            ghost_before = ghost.coords
             if not self.cheats.frozen:
                 ghost.update(dt, self.player.coords, self.player.direction,
                              self.cycle.mode)
-            same_tile = ghost.coords == self.player.coords
-            # Swapped tiles in the same tick: they passed through each other
-            swapped = (ghost.coords == player_before
-                       and ghost_before == self.player.coords)
-            if not (same_tile or swapped) or ghost.mode == EATEN:
+            if not self.touching(ghost) or ghost.mode == EATEN:
                 continue
             if ghost.mode == FRIGHTENED:
                 # Points double for each ghost eaten during one frightened time
@@ -180,20 +246,34 @@ class Game:
             self.frozen_frame()
             return
 
+        self.fruit.update(dt, self.player.coords)
         self.draw()
 
-    def draw(self, *, show_player: bool = True, hide_ghosts: bool = False,
-             death_frame: int | None = None, white_walls: bool = False,
-             paused: bool = False) -> None:
+    def touching(self, ghost: Ghost) -> bool:
+        """Whether the ghost's sprite touches Pac-Man's on screen.
+
+        Uses where they are drawn (position: sliding between tiles), not
+        their tiles: coords already is the NEXT tile as soon as a move
+        starts, so comparing tiles caught him up to a tile too early.
+        """
+        player_x, player_y = self.player.position
+        ghost_x, ghost_y = ghost.position
+        return (abs(player_x - ghost_x) < HIT_DISTANCE
+                and abs(player_y - ghost_y) < HIT_DISTANCE)
+
+    def draw(self, *, show_player: bool = True, show_fruit: bool = True,
+             hide_ghosts: bool = False, death_frame: int | None = None,
+             white_walls: bool = False, paused: bool = False) -> None:
         """Draw the current state (the keywords are for the pauses)."""
         hidden = list(self.ghosts) if hide_ghosts else [self.eaten_ghost]
-        self.renderer.draw(self.player, self.ghosts, self.score,
+        self.renderer.draw(self.player, self.ghosts, self.fruit, self.score,
                            self.player.lives, self.level + 1, self.time_left,
                            self.cheats.enabled,
                            self.f_time_left if self.super else 0.0,
-                           show_player=show_player, hidden_ghosts=hidden,
-                           death_frame=death_frame, popup=self.popup,
-                           white_walls=white_walls, paused=paused)
+                           show_player=show_player, show_fruit=show_fruit,
+                           hidden_ghosts=hidden, death_frame=death_frame,
+                           popup=self.popup, white_walls=white_walls,
+                           paused=paused)
 
     def start_phase(self, phase: PHASE) -> None:
         """Begin one of the pauses (DYING, EATING, CLEARED)."""
@@ -208,7 +288,7 @@ class Game:
         t = self.phase_time
         if self.phase == EATING:
             if t < EAT_FREEZE:
-                self.draw(show_player=False, paused=True)
+                self.draw(show_player=False, show_fruit=False, paused=True)
                 return
             # Back to the game: the ghost reappears, as eyes going home
             self.phase, self.eaten_ghost, self.popup = PLAYING, "", None
@@ -219,7 +299,8 @@ class Game:
                 return
             frame = int((t - DEATH_FREEZE) / DEATH_FRAME_TIME) + 1
             if frame <= DEATH_FRAMES:
-                self.draw(hide_ghosts=True, death_frame=frame, paused=True)
+                self.draw(show_fruit=False, hide_ghosts=True,
+                          death_frame=frame, paused=True)
                 return
             self.player.lives -= 1
             self.result = LOST if self.player.lives <= 0 else DEAD
@@ -229,16 +310,20 @@ class Game:
                 flashing = t >= CLEAR_FREEZE
                 white = (flashing
                          and int((t - CLEAR_FREEZE) / FLASH_TIME) % 2 == 0)
-                self.draw(show_player=False, hide_ghosts=True,
-                          white_walls=white, paused=True)
+                self.draw(show_player=False, show_fruit=False,
+                          hide_ghosts=True, white_walls=white, paused=True)
                 return
             self.result = self.end_result
             if self.result == WIN:
                 self.level += 1
             self.renderer.stop()
 
-    def run(self) -> None:
+    def run(self) -> bool:
         """Play every level in order, then show the game over screen.
+
+        Returns True if the player closed the window (quit the program),
+        False to go back to the main menu (game over, or MAIN MENU on the
+        pause screen).
 
         How screens are created (every screen, not only the game):
         - One Renderer = one window = one run(). When its loop ends, run()
@@ -251,14 +336,22 @@ class Game:
         - run() blocks until renderer.stop(), ESC or the window's X button.
           ESC and X also end it, so self.result says WHY it ended: set it
           before calling stop(). If it is still ON_GOING, the user quit.
+          (The game's own window doesn't close on ESC: it pauses.)
         - All Renderers share one MLX connection (see renderer.py), so
           there is nothing else to create or clean up.
         """
         while (self.result != ENDED):
-            self.result = ON_GOING
             level = self.levels[self.level]
+            # New level (or the first): new Fruit, its count back to the
+            # first fruit. After a death (DEAD) the level restarts with the
+            # same Fruit, so the count goes on; only the one showing goes.
+            if self.result != DEAD:
+                self.fruit = Fruit(self.rng, level)
+            else:
+                self.fruit.on_maze = False
+            self.result = ON_GOING
             # Same Player (same lives), back at the start of this level
-            self.player = Player(level, self.player.lives)
+            self.player = Player(level, self.player.lives, self.free_turns)
             # Fresh ghosts, one per corner. DEAD also comes back here, so a
             # death restarts the level with the dots already eaten still gone.
             corners = level.ghost_starts
@@ -274,20 +367,26 @@ class Game:
             self.eats = 0
             self.phase, self.phase_time = PLAYING, 0.0
             self.eaten_ghost, self.popup = "", None
+            self.paused = False
 
             Banner(Renderer(self.levels[self.level]),
                    f"LEVEL {self.level + 1}", "READY!").run()
             self.renderer: Renderer = Renderer(self.levels[self.level])
+            self.renderer.esc_closes = False     # ESC pauses (see on_key)
             self.cycle = ModeCycle()
             self.last = time.monotonic()
             self.level_time = self.last + self.config.level_max_time
 
             self.renderer.run(self.on_frame, self.on_key)
             if self.result == ON_GOING:
-                return
+                return True              # the window was closed
+            elif self.result == MENU:
+                return False
             elif self.result == LOST:
                 break
         won = self.result != LOST
-        # TODO: put name in high scores (None means ESC was pressed)
-        name: str | None = GameOver(  # noqa: F841 (used once saved)
+        name: str | None = GameOver(
             Renderer(self.levels[self.level]), won, self.score).run()
+        if name:
+            self.highscores.add_score(name, self.score)
+        return False
