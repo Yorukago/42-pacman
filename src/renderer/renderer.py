@@ -1,3 +1,5 @@
+from src.config import Highscores
+from src.fruits import Fruit
 import math
 import time
 from pathlib import Path
@@ -28,6 +30,10 @@ DOT_COLOR = 0xFFE8C8            # dots and super dots: white-beige
 SUPER_DOT_BLINK = 0.5           # super dots: seconds on, then off
 WALK_FRAME_TIME = 0.05          # seconds per frame of the player's walk
 GHOST_FRAME_TIME = 0.15         # seconds per frame of a ghost's walk
+# Pac-Man and the ghosts: a bit smaller than a tile, so they don't cover
+# the walls of the corridor they're in
+CHARACTER_SIZE = 0.75    # = the space left between walls (1 - 2 / 8)
+FRUIT_SIZE = 0.75               # fruits: this much of a tile, inside walls
 EYES_BLINK = 0.1                # eaten ghosts' eyes: seconds on, then off
 # Sprite names use these words for the directions
 DIRECTION_NAMES: dict[Direction, str] = {
@@ -190,6 +196,9 @@ class Renderer:
         # remember: what the last screen showed
         self.last_screen: tuple[object, ...] | None = None
         self.exposed = True                  # window uncovered, repaint it
+        # ESC closes the window, except where the screen uses it itself
+        # (the game: ESC pauses). Then on_key gets it like any other key.
+        self.esc_closes = True
         # The walls never change during a level, so they are drawn only
         # once per wall color (blue, or white while flashing), and the
         # pixels kept. draw() starts every frame from a copy of them, which
@@ -402,9 +411,13 @@ class Renderer:
             self._rect(left + col, top + row, length, 1, color)
 
     def _sprite(self, pixels: Pixels, center_x: float, center_y: float,
-                recolor: Mapping[int, int] | None = None) -> None:
-        """Draw a game sprite centered on a pixel, at the tiles' scale."""
-        scale = self.cell_size / sprites.REFERENCE_CELL
+                recolor: Mapping[int, int] | None = None,
+                size: float = 1.0) -> None:
+        """Draw a game sprite centered on a pixel, at the tiles' scale.
+
+        size shrinks (or grows) it: 0.5 is half a tile's scale.
+        """
+        scale = self.cell_size / sprites.REFERENCE_CELL * size
         self._blit(pixels, round(center_x - len(pixels[0]) * scale / 2),
                    round(center_y - len(pixels) * scale / 2), scale, recolor)
 
@@ -466,14 +479,15 @@ class Renderer:
         center = ((x + .5) * size, (y + .5) * size)
         if death_frame is not None:
             self._sprite(self._pixels(f"pacman_death_{death_frame}"),
-                         *center)
+                         *center, size=CHARACTER_SIZE)
             return
         if player.prev_coords != player.coords:          # moving
             self._walk_time += elapsed
         step = int(self._walk_time / WALK_FRAME_TIME) % 4
         frame = (1, 2, 3, 2)[step]
         self._sprite(self._turned_sprite(f"pacman_walk_{frame}",
-                                         player.direction), *center)
+                                         player.direction), *center,
+                     size=CHARACTER_SIZE)
 
     def _draw_ghost(self, ghost: Ghost, color: int, now: float,
                     frightened_left: float) -> None:
@@ -490,20 +504,24 @@ class Renderer:
         frame = int(now / GHOST_FRAME_TIME) % 2 + 1
         if ghost.mode == EATEN:
             if int(now / EYES_BLINK) % 2 == 0:
-                self._sprite(self._pixels(f"eye_{facing}"), *center)
+                self._sprite(self._pixels(f"eye_{facing}"), *center,
+                             size=CHARACTER_SIZE)
         elif ghost.mode == FRIGHTENED:
             blink = (0 < frightened_left < FRIGHTENED_WARNING
                      and int(frightened_left * 8) % 2 == 0)
             self._sprite(self._pixels(f"ghost_dead_{frame}"), *center,
-                         sprites.FRIGHTENED_BLINK if blink else None)
+                         sprites.FRIGHTENED_BLINK if blink else None,
+                         size=CHARACTER_SIZE)
         else:
             self._sprite(self._pixels(f"ghost_{facing}_{frame}"), *center,
-                         {sprites.GHOST_BODY_KEY: color})
+                         {sprites.GHOST_BODY_KEY: color},
+                         size=CHARACTER_SIZE)
 
-    def draw(self, player: Player, ghosts: Mapping[str, Ghost],
+    def draw(self, player: Player, ghosts: Mapping[str, Ghost], fruit: Fruit,
              score: int = 0, lives: int = 3, level_number: int = 1,
              time_left: float = 90, cheats: bool = False,
              frightened_left: float = 0.0, *, show_player: bool = True,
+             show_fruit: bool = True,
              hidden_ghosts: Collection[str] = (),
              death_frame: int | None = None,
              popup: tuple[list[str], tuple[float, float]] | None = None,
@@ -538,6 +556,11 @@ class Renderer:
             for x, y in self.level.super_pacgums:
                 self._disc((x + .5) * size, (y + .5) * size, size * .22,
                            DOT_COLOR)
+        # The fruit before the ghosts and the player: they pass over it
+        if show_fruit and fruit.on_maze:
+            self._sprite(self._pixels(fruit.sprite),
+                         (fruit.coords[0] + .5) * size,
+                         (fruit.coords[1] + .5) * size, size=FRUIT_SIZE)
         for index, (name, ghost) in enumerate(ghosts.items()):
             if name not in hidden_ghosts:
                 self._draw_ghost(ghost,
@@ -612,38 +635,45 @@ class Renderer:
     @staticmethod
     def _options(options: list[str], selected: int
                  ) -> list[tuple[str, int]]:
-        """Menu options as lines: the selected one between > <, yellow."""
+        """Menu options as lines: the selected one between > <, yellow.
+
+        The others get two spaces on each side instead, so every option is
+        always as wide as it is when selected: the text size (from the
+        widest line, see _screen) no longer changes when the selection
+        moves.
+        """
         return [(f"> {option} <", YELLOW) if index == selected
-                else (option, WHITE)
+                else (f"  {option}  ", WHITE)
                 for index, option in enumerate(options)]
 
     @staticmethod
-    def _score_lines(highscores: list[tuple[str, int]]
+    def _score_lines(highscores: Highscores
                      ) -> list[tuple[str, int]]:
         """The top 10 scores as lines: rank, name, score."""
         return [(f"{rank:2}. {name:<10} {score:>6}", WHITE)
-                for rank, (name, score) in enumerate(highscores[:10], 1)]
+                for rank, (_, (name, score))
+                in enumerate(highscores.highscores[:10], 1)]
 
     def draw_menu(self, options: list[str], selected: int,
-                  highscores: list[tuple[str, int]]) -> None:
+                  highscores: Highscores) -> None:
         """Draw the main menu: title, options, then the top highscores.
 
-        highscores is a list of (name, score), best first.
+        highscores: the saved scores, best first (see config.Highscores).
         """
         lines = [("P A C - M A N", YELLOW), ("", 0)]
         lines += self._options(options, selected)
-        if highscores:
+        if highscores.highscores:
             lines += [("", 0), ("HIGHSCORES", PINK)]
             lines += self._score_lines(highscores)
-        self._screen(("menu", tuple(options), selected, tuple(highscores)),
-                     lines)
+        self._screen(("menu", tuple(options), selected,
+                      tuple(highscores.highscores)), lines)
 
-    def draw_highscores(self, highscores: list[tuple[str, int]]) -> None:
+    def draw_highscores(self, highscores: Highscores) -> None:
         """Draw the top 10 scores, best first."""
         lines = [("HIGHSCORES", YELLOW), ("", 0)]
         lines += self._score_lines(highscores) or [("NO SCORES YET", WHITE)]
         lines += [("", 0), ("PRESS ANY KEY", YELLOW)]
-        self._screen(("highscores", tuple(highscores)), lines)
+        self._screen(("highscores", tuple(highscores.highscores)), lines)
 
     def draw_game_over(self, won: bool, score: int, name: str) -> None:
         """Draw the win/lose screen with the name being typed."""
@@ -683,7 +713,7 @@ class Renderer:
 
     # MLX callbacks: each one receives a "param" argument we don't use.
     def _on_key(self, code: int, _: object) -> None:
-        if code == KEY_ESC:
+        if code == KEY_ESC and self.esc_closes:
             self.lib.mlx_loop_exit(self.mlx)
         elif self.on_key:
             self.on_key(code)
@@ -732,8 +762,9 @@ if __name__ == "__main__":
         "inky": Inky(level, corners[2], .25, rng, blinky),
         "clyde": Clyde(level, corners[3], .25, rng)}
     demo_player = Player(level, 3)
+    demo_fruit = Fruit(rng, level)
 
     def show(renderer: Renderer) -> None:
-        renderer.draw(demo_player, demo_ghosts)
+        renderer.draw(demo_player, demo_ghosts, demo_fruit)
 
     Renderer(level).run(show)

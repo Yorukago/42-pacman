@@ -21,6 +21,12 @@ def parse_args() -> Namespace:
         default="/data/config.json",
         help="path to the config.json file that contains the configs"
     )
+    p.add_argument(
+        "--free-turns",
+        action="store_true",
+        help="let Pac-Man turn back at any time, not only in dead ends "
+             "(easier for testing)"
+    )
     return p.parse_args()
 
 
