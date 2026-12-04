@@ -75,6 +75,9 @@ class Ghost(ABC):
         # to this ghost's corner. Computed once: the maze never changes.
         self.home_distance: dict[tuple[int, int], int] = self.walk_distances(
             level_data, corner)
+        # The same, from each tile towards() has aimed at so far (see there)
+        self.target_distance: dict[tuple[int, int],
+                                   dict[tuple[int, int], int]] = {}
 
     @staticmethod
     def get_tile(tile: tuple[int, int],
@@ -186,13 +189,25 @@ class Ghost(ABC):
 
     def towards(self, dirs: tuple[Direction, ...],
                 target: tuple[int, int]) -> Direction:
-        """The direction in dirs whose next tile is closest to target.
+        """The direction in dirs whose next tile walks closest to target.
 
-        The target can be any tile, even outside the maze: it is only
-        measured, never walked to. On a tie, the first one in dirs wins.
+        Walking distance, around walls: measuring in a straight line made
+        ghosts circle a wall between them and Pac-Man forever, since they
+        can't turn back to take the longer way round. The target can be any
+        tile, even a wall or outside the maze (Pinky, Inky): then they head
+        for the walkable tile nearest to it in a straight line. On a tie,
+        the first one in dirs wins.
         """
-        return min(dirs, key=lambda d: self.distance(
-            self.get_tile(self.coords, d), target))
+        goal = min(self.home_distance,
+                   key=lambda tile: self.distance(tile, target))
+        if goal not in self.target_distance:
+            # Once per goal tile: the maze never changes
+            self.target_distance[goal] = self.walk_distances(
+                self.level_data, goal)
+        steps = self.target_distance[goal]
+        far = len(steps)                       # more than any real distance
+        return min(dirs, key=lambda d: steps.get(
+            self.get_tile(self.coords, d), far))
 
     @classmethod
     def walk_distances(cls, level: LevelData, start: tuple[int, int]

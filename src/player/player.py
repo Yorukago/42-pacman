@@ -10,11 +10,15 @@ K_UP = (65362, 119, 87)
 K_LEFT = (65361, 97, 65)
 K_DOWN = (65364, 115, 83)
 K_RIGHT = (65363, 100, 68)
-TICK = 0.16     # seconds per tile (ghosts' speed is set relative to it)
+TICK = 0.2      # seconds per tile: 5 tiles a second (ghosts: see game.py)
 
 
 class Player:
-    def __init__(self, level_data: LevelData, lives: int) -> None:
+    def __init__(self, level_data: LevelData, lives: int,
+                 free_turns: bool = False) -> None:
+        # True (--free-turns): he may turn back anywhere, not only in a
+        # dead end. Makes testing easier.
+        self.free_turns: bool = free_turns
         self.wanted: Direction = 0
         self.direction: Direction = 0
         self.timer: float = 0.0
@@ -74,7 +78,10 @@ class Player:
             # only way out (a dead end). At the start (no direction yet)
             # nothing is "back", so every open way is allowed.
             back = self.opposite(self.direction)
-            allowed = tuple(d for d in options if d != back) or options
+            if self.free_turns:
+                allowed = options
+            else:
+                allowed = tuple(d for d in options if d != back) or options
             if self.wanted == back and back not in allowed:
                 # Turning back isn't allowed here (only in a dead end), so
                 # forget that key: kept, it would turn him at some later,
