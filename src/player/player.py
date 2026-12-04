@@ -18,6 +18,7 @@ class Player:
         self.wanted: Direction = 0
         self.direction: Direction = 0
         self.timer: float = 0.0
+        self.tick: float = TICK     # seconds per tile (cheats can lower it)
         self.level_data = level_data
         self.coords: tuple[int, int] = level_data.player_start
         # The tile it was on before its last move (see position)
@@ -36,14 +37,14 @@ class Player:
 
     @property
     def position(self) -> tuple[float, float]:
-        """Where to DRAW it: between prev_coords and coords, for smooth walking.
+        """Where to DRAW it: between prev_coords and coords (smooth walk).
 
         It moves one whole tile per tick (that's what the game logic uses),
         but on screen it slides there: timer / tick goes from 0 (just left
         prev_coords) to 1 (arrived at coords). Clamped, so a timer outside
         0..tick never draws it past either tile.
         """
-        progress = min(max(self.timer / TICK, 0.0), 1.0)
+        progress = min(max(self.timer / self.tick, 0.0), 1.0)
         return (self.prev_coords[0]
                 + (self.coords[0] - self.prev_coords[0]) * progress,
                 self.prev_coords[1]
@@ -64,8 +65,8 @@ class Player:
     def update(self, dt: float) -> None:
         self.timer += dt
 
-        if self.timer >= TICK:
-            self.timer -= TICK
+        if self.timer >= self.tick:
+            self.timer -= self.tick
             self.prev_coords = self.coords
             walls = self.level_data.get_walls(self.coords)
             options = tuple(d for d in DIRS if d not in walls)

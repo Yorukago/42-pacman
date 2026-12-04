@@ -18,6 +18,7 @@ EATEN_SPEEDUP = 3.0
 # Pac-Man is standing on its corner, so it can't kill him the moment it does.
 RESPAWN_DELAY = 5.0
 
+
 class ModeCycle:
     """
     The CHASE/SCATTER cycle, shared by every ghost of a level.
@@ -44,7 +45,8 @@ class ModeCycle:
 
 
 class Ghost(ABC):
-    def __init__(self, level_data: LevelData, corner: tuple[int, int], tick: float, rng: Random) -> None:
+    def __init__(self, level_data: LevelData, corner: tuple[int, int],
+                 tick: float, rng: Random) -> None:
         self.rng: Random = rng
         self.corner: tuple[int, int] = corner
         self.coords: tuple[int, int] = corner
@@ -75,7 +77,8 @@ class Ghost(ABC):
             level_data, corner)
 
     @staticmethod
-    def get_tile(tile: tuple[int, int], direction: Direction) -> tuple[int, int]:
+    def get_tile(tile: tuple[int, int],
+                 direction: Direction) -> tuple[int, int]:
         if direction == NORTH:
             return (tile[0], tile[1] - 1)
         elif direction == SOUTH:
@@ -86,7 +89,7 @@ class Ghost(ABC):
             return (tile[0] - 1, tile[1])
         else:
             return tile
-    
+
     @staticmethod
     def get_opposite(dir: Direction) -> Direction:
         if dir == NORTH:
@@ -97,7 +100,7 @@ class Ghost(ABC):
             return WEST
         elif dir == WEST:
             return EAST
-        return 0 # no direction yet: nothing is "back"
+        return 0  # no direction yet: nothing is "back"
 
     @property
     def move_time(self) -> float:
@@ -108,7 +111,7 @@ class Ghost(ABC):
 
     @property
     def position(self) -> tuple[float, float]:
-        """Where to DRAW it: between prev_coords and coords, for smooth walking.
+        """Where to DRAW it: between prev_coords and coords (smooth walk).
 
         It moves one whole tile per tick (that's what the game logic uses),
         but on screen it slides there: timer / tick goes from 0 (just left
@@ -172,7 +175,8 @@ class Ghost(ABC):
                 # it a normal ghost again once it gets there.
                 self.direction = self.towards_home(candidates)
             else:
-                self.direction = self.choose(candidates, player_pos, player_dir)
+                self.direction = self.choose(
+                    candidates, player_pos, player_dir)
             self.coords = self.get_tile(self.coords, self.direction)
 
     @staticmethod
@@ -249,10 +253,11 @@ class Ghost(ABC):
         dir = order[n]
         while dir not in dirs:
             n = (n + 1) % 4
-            dir = order[n] 
+            dir = order[n]
         return dir
 
     @abstractmethod
     def choose(self, dirs: tuple[Direction, ...],
-               player_pos: tuple[int, int], player_dir: Direction) -> Direction:
+               player_pos: tuple[int, int],
+               player_dir: Direction) -> Direction:
         pass

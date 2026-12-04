@@ -11,6 +11,7 @@ from src.renderer.banner import Banner
 from src.renderer.game_over import GameOver
 from src.renderer.sprites import score_sprites
 from src.config import Config
+from src.cheats import Cheats
 
 FRIGHTENED_TIME = 6.0     # seconds ghosts stay frightened after a super pacgum
 GHOST_TICK = TICK * 80 / 75   # ghosts move at 75/80 of Pac-Man's speed
@@ -42,7 +43,7 @@ class Game:
         self.level: int = 0
         self.score: int = 0
         self.super: bool = False
-        self.cheats: bool = False
+        self.cheats: Cheats = Cheats()
         self.result: GAME_STATUS = ON_GOING
         self.last: float = 0.0        # time of the last frame
         self.level_time: float = 0.0  # when the level's time runs out
@@ -62,7 +63,8 @@ class Game:
         # the shared random module give the same "random" seeds every game.
         self.rng = random.Random()
         for index, level in enumerate(config.levels):
-            seed = config.seed if index == 0 else self.rng.randrange(1, 2 ** 31)
+            seed = (config.seed if index == 0
+                    else self.rng.randrange(1, 2 ** 31))
             self.levels.append(load_level(level.width, level.height, seed))
 
         # Created once, here, so its lives carry over between levels and
@@ -77,23 +79,19 @@ class Game:
         # Called by the renderer once per key (ESC never gets here: the
         # renderer closes the window itself). Only save what was asked for
         # here; the game reacts to it in on_frame.
-        #
-        # CHEATS: not written yet, the design is up to you. Whatever it is,
-        # see CHANGES.md, "Where the cheats can plug in". In short:
-        # - Check the cheat keys HERE, BEFORE self.player.on_key(code), and
-        #   return when it was a cheat key, so it's never also a move.
-        # - Keys already taken: arrows, WASD (and uppercase), C.
-        # - Remember the cheat in an attribute (self.cheats is already
-        #   passed to renderer.draw(), which needs a bool for "CHEATS ON").
-        # - What a cheat changes (skip the level, add a life...) goes in
-        #   on_frame, which has the level, the player and the renderer.
-        # TEMPORARY (testing): N skips the level. Eating every dot makes the
-        # next frame see the level as cleared (flash, then next level).
-        if code in (ord("n"), ord("N")):
-            if self.phase == PLAYING:
+        # Cheat keys come first, so they are never also a move.
+        if self.cheats.on_key(code):
+            return
+        if self.cheats.enabled and self.phase == PLAYING:
+            if code in (ord("n"), ord("N")):
+                # Level skip: with every dot eaten, the next frame sees the
+                # level as cleared (flash, then the next level).
                 self.levels[self.level].pacgums.clear()
                 self.levels[self.level].super_pacgums.clear()
-            return
+                return
+            if code in (ord("l"), ord("L")):
+                self.player.lives += 1
+                return
         self.player.on_key(code)
 
     def on_frame(self, renderer: Renderer) -> None:
@@ -109,6 +107,7 @@ class Game:
 
         # Where Pac-Man was before moving, to catch a ghost passing through him
         player_before = self.player.coords
+        self.player.tick = TICK / 2 if self.cheats.fast else TICK
         self.player.update(dt)
 
         if self.player.coords in level.pacgums:
@@ -139,8 +138,9 @@ class Game:
 
         for name, ghost in self.ghosts.items():
             ghost_before = ghost.coords
-            ghost.update(dt, self.player.coords, self.player.direction,
-                         self.cycle.mode)
+            if not self.cheats.frozen:
+                ghost.update(dt, self.player.coords, self.player.direction,
+                             self.cycle.mode)
             same_tile = ghost.coords == self.player.coords
             # Swapped tiles in the same tick: they passed through each other
             swapped = (ghost.coords == player_before
@@ -163,6 +163,8 @@ class Game:
                               ghost.position)
                 self.frozen_frame()
                 return
+            if self.cheats.invincible:
+                continue
             # A normal ghost: freeze, then the death animation. The life is
             # lost when it ends. Stop at the first one, so one frame can't
             # cost two lives.
@@ -187,7 +189,7 @@ class Game:
         hidden = list(self.ghosts) if hide_ghosts else [self.eaten_ghost]
         self.renderer.draw(self.player, self.ghosts, self.score,
                            self.player.lives, self.level + 1, self.time_left,
-                           self.cheats,
+                           self.cheats.enabled,
                            self.f_time_left if self.super else 0.0,
                            show_player=show_player, hidden_ghosts=hidden,
                            death_frame=death_frame, popup=self.popup,
