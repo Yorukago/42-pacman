@@ -11,7 +11,10 @@ KEY_X = (120, 88)
 
 
 class Cheats:
+    """Which cheats are turned on."""
+
     def __init__(self) -> None:
+        """Start with every cheat off."""
         self.enabled = False
         self.invincible = False
         self.frozen = False

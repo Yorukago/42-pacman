@@ -1,9 +1,15 @@
-"""importei isto do teu branch"""
+"""Models of the config file and of the highscores file."""
 
 from pydantic import BaseModel, Field, model_validator
+from pathlib import Path
 from typing import Annotated
+import sys
 from uuid import UUID, uuid4
 from src.messages import warning
+
+# Where assets/ and data/ live: next to the code, or unpacked from the
+# executable built by `make dist`
+BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", "."))
 
 # Smallest maze the generator can fit the "42" pattern in (it is 7x5 cells
 # and needs twice that much room). Smaller levels are played without it.
@@ -39,6 +45,8 @@ class Highscores(BaseModel):
 
 
 class Level(BaseModel):
+    """The maze size of one level."""
+
     width: int = Field(ge=2)
     height: int = Field(ge=2)
 
@@ -48,6 +56,8 @@ DEFAULT_LEVELS = [Level(width=size, height=size) for size in range(10, 20)]
 
 
 class Config(BaseModel):
+    """The game's settings, with a default for each."""
+
     highscore_filename: str = Field(default="data/scores.json")
     # min_length=1: an empty list (or one where every level was invalid)
     # falls back to the default levels instead of a game with no levels.
@@ -55,6 +65,9 @@ class Config(BaseModel):
     lives: int = Field(default=3, ge=1)
     seed: int = Field(default=4242, ge=1)
     level_max_time: float = Field(default=90.0, ge=1.0)
+    points_per_pacgum: int = Field(default=10, ge=0)
+    points_per_super_pacgum: int = Field(default=50, ge=0)
+    points_per_ghost: int = Field(default=200, ge=0)
 
     @model_validator(mode="after")
     def warn_small_levels(self) -> "Config":

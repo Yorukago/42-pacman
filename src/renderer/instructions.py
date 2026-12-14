@@ -18,17 +18,31 @@ LINES = [
     "Ghosts cost you a life",
     "Beat the clock!",
     "Clear all levels to win!",
+    "Fruits give bonus points",
+    "",
+    "CHEATS",
+    "C: cheat mode on or off",
+    "I F X: safe, freeze, fast",
+    "N: skip level  L: +1 life",
+    "",
+    "CONFIG",
+    "pac-man config.json",
 ]
 
 
 class Instructions:
+    """Screen with the controls, rules and options."""
+
     def __init__(self, renderer: Renderer) -> None:
+        """Prepare the screen, drawn in the given renderer's window."""
         self.renderer = renderer
 
     def on_frame(self, renderer: Renderer) -> None:
+        """Draw the screen."""
         renderer.draw_instructions(LINES)
 
     def on_key(self, code: int) -> None:
+        """Close the screen on any key."""
         self.renderer.stop()
 
     def run(self) -> None:

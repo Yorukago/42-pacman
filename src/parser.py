@@ -1,15 +1,17 @@
 import json
+import sys
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
 
-from src.config import Config
+from src.config import BUNDLE_DIR, Config
 from src.messages import error
 
 
 def parse_args() -> Namespace:
+    """Read the command line arguments."""
     p = ArgumentParser(
         prog="Pacman",
         description=""
@@ -17,8 +19,9 @@ def parse_args() -> Namespace:
     p.add_argument(
         "config",
         type=Path,
-        nargs=1,
-        default="/data/config.json",
+        # Only the built executable can run without it
+        nargs="?" if hasattr(sys, "_MEIPASS") else None,
+        default=BUNDLE_DIR / "data/config.json",
         help="path to the config.json file that contains the configs"
     )
     p.add_argument(

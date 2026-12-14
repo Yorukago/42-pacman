@@ -14,8 +14,11 @@ TICK = 0.2      # seconds per tile: 5 tiles a second (ghosts: see game.py)
 
 
 class Player:
+    """Pac-Man: position, direction and lives."""
+
     def __init__(self, level_data: LevelData, lives: int,
                  free_turns: bool = False) -> None:
+        """Place Pac-Man at the level's start."""
         # True (--free-turns): he may turn back anywhere, not only in a
         # dead end. Makes testing easier.
         self.free_turns: bool = free_turns
@@ -30,6 +33,7 @@ class Player:
         self.lives: int = lives
 
     def on_key(self, code: int) -> None:
+        """Remember the direction asked for."""
         if code in K_UP:
             self.wanted = NORTH
         elif code in K_LEFT:
@@ -56,6 +60,7 @@ class Player:
 
     @staticmethod
     def opposite(d: Direction) -> Direction:
+        """The reverse of d, or 0 if it has none."""
         if d == NORTH:
             return SOUTH
         elif d == SOUTH:
@@ -67,6 +72,7 @@ class Player:
         return 0  # no direction yet: nothing is "back"
 
     def update(self, dt: float) -> None:
+        """Move one tile each time a tick has passed."""
         self.timer += dt
 
         if self.timer >= self.tick:

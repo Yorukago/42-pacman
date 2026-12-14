@@ -18,10 +18,10 @@ debug:
 
 clean:
 	find . -name __pycache__ -not -path "./$(VENV)/*" -prune -exec rm -rf {} +
-	rm -rf .mypy_cache
+	rm -rf .mypy_cache build
 
 fclean: clean
-	rm -rf $(VENV)
+	rm -rf $(VENV) dist
 
 lint:
 	uv run flake8 .
@@ -35,6 +35,13 @@ lint-strict:
 
 cheats:
 	@:
+
+dist:
+	uv run pyinstaller --noconfirm --onefile --name pac-man \
+		--add-data $(CURDIR)/assets:assets \
+		--add-data $(CURDIR)/data/config.json:data \
+		--collect-all mlx --collect-all mazegenerator \
+		--specpath build pac-man.py
 
 menu:
 	$(PYTHON) -m src.renderer.menu
@@ -51,4 +58,4 @@ win:
 demo:
 	$(PYTHON) -m src.renderer.renderer
 
-.PHONY: install run run-free debug clean fclean lint lint-strict menu game-over pause win demo cheats
+.PHONY: dist install run run-free debug clean fclean lint lint-strict menu game-over pause win demo cheats

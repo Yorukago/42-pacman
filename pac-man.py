@@ -1,24 +1,27 @@
+import os
 from pathlib import Path
 import sys
 from pydantic import ValidationError
 from src.game import Game
-from src.config import Highscores
+from src.config import Config, Highscores
 from src.parser import parse_args, parser
 from src.messages import error, warning
 from src.renderer.renderer import Renderer, load_sprites
+from src.renderer.loader import MazeError
 from src.renderer.menu import Menu
 from src.renderer.highscores import HighscoresMenu
 from src.renderer.instructions import Instructions
 
 
 def main() -> int:
+    """Run the menus and games. Returns the exit code."""
     p = parse_args()
-    config = parser(p.config[0])
+    config = parser(p.config)
     # Every sprite file must load before any window opens (see sprites.py)
     if not load_sprites():
         error("can't start without every sprite, see the errors above")
         return 1
-    scores_path = Path(config.highscore_filename)
+    scores_path = scores_file(config)
     highscores = load_highscores(scores_path)
     game = Game(config, highscores, free_turns=p.free_turns)
 
@@ -27,7 +30,10 @@ def main() -> int:
     while True:
         choice = Menu(Renderer(level), highscores).run()
         if choice == "START GAME":
-            if game.run():
+            closed = game.run()
+            # Saved after every game, so a later crash can't lose it
+            save_highscores(scores_path, highscores)
+            if closed:
                 break                  # the game window was closed: quit
             # A new Game for the next one: score, lives, levels from zero
             game = Game(config, highscores, free_turns=p.free_turns)
@@ -39,6 +45,19 @@ def main() -> int:
         else:                          # QUIT, ESC or the window closed
             break
     return 0 if save_highscores(scores_path, highscores) else 1
+
+
+def scores_file(config: Config) -> Path:
+    """Where the highscores live.
+
+    The built executable has no folder of its own, so it uses a fixed
+    per-user one; from the sources, it is the path in the config.
+    """
+    if not hasattr(sys, "_MEIPASS"):
+        return Path(config.highscore_filename)
+    base = (os.environ.get("XDG_DATA_HOME")
+            or str(Path.home() / ".local" / "share"))
+    return Path(base) / "pacman" / "scores.json"
 
 
 def load_highscores(path: Path) -> Highscores:
@@ -76,6 +95,9 @@ def save_highscores(path: Path, highscores: Highscores) -> bool:
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except MazeError as e:
+        error(str(e))
+        sys.exit(1)
     except KeyboardInterrupt:
         warning("Interrupted, aborting...")
-        exit(1)
+        sys.exit(1)

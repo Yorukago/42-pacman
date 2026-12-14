@@ -6,16 +6,21 @@ MAX_NAME = 10
 
 
 class GameOver:
+    """Final score screen, where the player types a name."""
+
     def __init__(self, renderer: Renderer, won: bool, score: int) -> None:
+        """Prepare the screen, drawn in the given renderer's window."""
         self.renderer = renderer
         self.won, self.score = won, score
         self.name = ""
         self.done = False
 
     def on_frame(self, renderer: Renderer) -> None:
+        """Draw the screen."""
         renderer.draw_game_over(self.won, self.score, self.name)
 
     def on_key(self, code: int) -> None:
+        """Edit the name, or confirm it with Enter."""
         if code in (KEY_ENTER, KEY_KP_ENTER) and self.name.strip():
             self.done = True
             self.renderer.stop()

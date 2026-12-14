@@ -22,15 +22,18 @@ class Blinky(Ghost):
 
     def __init__(self, level_data: LevelData, corner: tuple[int, int],
                  tick: float, rng: Random) -> None:
+        """Create Blinky, not angry yet."""
         super().__init__(level_data, corner, tick, rng)
         self.angry: bool = False
 
     def follows_scatter(self) -> bool:
+        """Whether he still scatters (not when angry)."""
         return not self.angry
 
     def choose(self, dirs: tuple[Direction, ...],
                player_pos: tuple[int, int],
                player_dir: Direction) -> Direction:
+        """Pick the direction, among dirs, to take while chasing."""
         return self.towards(dirs, player_pos)
 
 
@@ -49,6 +52,7 @@ class Pinky(Ghost):
 
     @staticmethod
     def get_right(dir: Direction) -> Direction:
+        """The direction to the right of dir."""
         if dir == NORTH:
             return EAST
         elif dir == EAST:
@@ -63,6 +67,7 @@ class Pinky(Ghost):
     def choose(self, dirs: tuple[Direction, ...],
                player_pos: tuple[int, int],
                player_dir: Direction) -> Direction:
+        """Pick the direction, among dirs, to take while chasing."""
         target = player_pos
         for _ in range(4):
             target = self.get_tile(target, player_dir)
@@ -96,6 +101,7 @@ class Inky(Ghost):
 
     def __init__(self, level_data: LevelData, corner: tuple[int, int],
                  tick: float, rng: Random, blinky: Blinky) -> None:
+        """Create Inky, who needs Blinky to pick a target."""
         super().__init__(level_data, corner, tick, rng)
         self.angry: bool = False
         self.blinky = blinky
@@ -103,6 +109,7 @@ class Inky(Ghost):
     def choose(self, dirs: tuple[Direction, ...],
                player_pos: tuple[int, int],
                player_dir: Direction) -> Direction:
+        """Pick the direction, among dirs, to take while chasing."""
         target = player_pos
         for _ in range(2):
             target = self.get_tile(target, player_dir)
@@ -129,6 +136,7 @@ class Clyde(Ghost):
     def choose(self, dirs: tuple[Direction, ...],
                player_pos: tuple[int, int],
                player_dir: Direction) -> Direction:
+        """Pick the direction, among dirs, to take while chasing."""
         if self.distance(self.coords, player_pos) > 8:
             return self.towards(dirs, player_pos)
         else:

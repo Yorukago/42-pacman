@@ -15,7 +15,10 @@ FRUIT_MIN_STEPS = 6
 
 
 class Fruit:
+    """The bonus fruit of a level: when and where it shows."""
+
     def __init__(self, rng: Random, level_data: LevelData) -> None:
+        """Start with no fruit on the maze."""
         self.rng: Random = rng
         self.on_maze: bool = False
         self.coords: tuple[int, int] = (-1, -1)
@@ -25,6 +28,7 @@ class Fruit:
         self.level_data: LevelData = level_data
 
     def spawn(self, tiles: list[tuple[int, int]]) -> None:
+        """Put the next fruit on one of the tiles."""
         i = min(self.count, len(FRUIT_POINTS) - 1)
         self.sprite = f"fruit_{i + 1}"
         self.points = FRUIT_POINTS[i]
@@ -48,6 +52,7 @@ class Fruit:
         return far
 
     def update(self, dt: float, player_pos: tuple[int, int]) -> None:
+        """Make the fruit appear or disappear over time."""
         if self.on_maze is False:
             # After the last fruit (5000) no more spawn this level
             if self.points == FRUIT_POINTS[-1]:

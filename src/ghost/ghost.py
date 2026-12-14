@@ -29,11 +29,13 @@ class ModeCycle:
     """
 
     def __init__(self) -> None:
+        """Start the cycle at CHASE."""
         self.mode: MODE = CHASE
         self.phase: int = 0        # index in CYCLES of the current phase
         self.elapsed: float = 0.0  # seconds spent in the current phase
 
     def update(self, dt: float) -> None:
+        """Advance the timer, switching mode when due."""
         if self.phase >= len(CYCLES):
             return                 # every phase is over: CHASE forever
         self.elapsed += dt
@@ -45,8 +47,11 @@ class ModeCycle:
 
 
 class Ghost(ABC):
+    """What every ghost shares: movement, modes and respawn."""
+
     def __init__(self, level_data: LevelData, corner: tuple[int, int],
                  tick: float, rng: Random) -> None:
+        """Place the ghost in its corner."""
         self.rng: Random = rng
         self.corner: tuple[int, int] = corner
         self.coords: tuple[int, int] = corner
@@ -82,6 +87,7 @@ class Ghost(ABC):
     @staticmethod
     def get_tile(tile: tuple[int, int],
                  direction: Direction) -> tuple[int, int]:
+        """The tile next to tile, in the given direction."""
         if direction == NORTH:
             return (tile[0], tile[1] - 1)
         elif direction == SOUTH:
@@ -95,6 +101,7 @@ class Ghost(ABC):
 
     @staticmethod
     def get_opposite(dir: Direction) -> Direction:
+        """The reverse of dir, or 0 if it has none."""
         if dir == NORTH:
             return SOUTH
         elif dir == SOUTH:
@@ -243,6 +250,7 @@ class Ghost(ABC):
             self.get_tile(self.coords, d), far))
 
     def follows_scatter(self) -> bool:
+        """Whether this ghost scatters in SCATTER mode."""
         return True
 
     def scatter(self, dirs: tuple[Direction, ...]) -> Direction:
@@ -263,6 +271,7 @@ class Ghost(ABC):
         return self.towards_home(dirs)
 
     def frightened(self, dirs: tuple[Direction, ...]) -> Direction:
+        """Pick a random direction among dirs."""
         order = [NORTH, WEST, SOUTH, EAST]
         n = self.rng.randint(0, 3)
         dir = order[n]
@@ -275,4 +284,5 @@ class Ghost(ABC):
     def choose(self, dirs: tuple[Direction, ...],
                player_pos: tuple[int, int],
                player_dir: Direction) -> Direction:
+        """Pick the direction, among dirs, to take while chasing."""
         pass
