@@ -4,7 +4,8 @@ import random
 import time
 
 from src.player.player import Player, TICK
-from src.ghost.ghost import ModeCycle, Ghost, EATEN, FRIGHTENED
+from src.ghost.ghost import (ModeCycle, Ghost, EATEN, FRIGHTENED, CHASE,
+                             SCATTER)
 from src.renderer.renderer import Renderer, KEY_ESC
 from src.renderer.menu import (KEY_UP, KEY_DOWN, KEY_W, KEY_S, KEY_ENTER,
                                KEY_KP_ENTER)
@@ -15,6 +16,7 @@ from src.renderer.sprites import score_sprites
 from src.config import Config, Highscores
 from src.cheats import Cheats
 from src.fruits import Fruit
+from src.sound import Sound, play_sound, stop_sound
 
 FRIGHTENED_TIME = 6.0     # seconds ghosts stay frightened after a super pacgum
 GHOST_SPEED = 0.85        # ghosts' speed, as a part of Pac-Man's
@@ -29,8 +31,10 @@ GAME_STATUS: TypeAlias = int
 
 # What on_frame is doing. Everything except PLAYING is a short sequence on a
 # frozen screen (nothing moves, the level's clock is paused), then the game
-# goes on (EATING) or the level ends (DYING, CLEARED).
-PLAYING, DYING, EATING, CLEARED = 0, 1, 2, 3
+# goes on (EATING, STARTING) or the level ends (DYING, CLEARED).
+# STARTING: the maze, Pac-Man and the ghosts show, frozen, until the level
+# start jingle is over.
+PLAYING, DYING, EATING, CLEARED, STARTING = 0, 1, 2, 3, 4
 PHASE: TypeAlias = int
 DEATH_FREEZE = 1.0        # seconds frozen before the death animation
 DEATH_FRAME_TIME = 0.12   # seconds per frame of pacman_death_1 to _11
@@ -39,6 +43,11 @@ EAT_FREEZE = 1.0          # seconds the eaten ghost's points are shown
 CLEAR_FREEZE = 0.5        # level cleared: seconds frozen before the flashing
 CLEAR_FLASH = 1.0         # then seconds of walls flashing blue/white
 FLASH_TIME = 0.2          # seconds per blue or white step of the flashing
+
+# The ghosts' background sound, looped while the game moves: one at a time,
+# by what they do (all ghosts share the mode, see ModeCycle)
+GHOST_SOUNDS = {CHASE: "ghost_walk", SCATTER: "ghost_scatter",
+                FRIGHTENED: "ghost_frightened"}
 
 # The pause screen (ESC), drawn in the level's own window
 PAUSE_OPTIONS = ["RESUME", "MAIN MENU"]
@@ -79,11 +88,16 @@ class Game:
     """One game: its rules, state and loop, over every level."""
 
     def __init__(self, config: Config, highscores: Highscores, *,
-                 free_turns: bool = False) -> None:
+                 free_turns: bool = False, fps: bool = False) -> None:
         """Set up a new game at the first level."""
         self.config: Config = config
         # --free-turns: Pac-Man may turn back anywhere (see Player)
         self.free_turns: bool = free_turns
+        # --fps: print the frame rate once a second (see count_fps)
+        self.fps: bool = fps
+        self.fps_start: float = 0.0     # when the current second started
+        self.fps_frames: int = 0        # frames drawn in it
+        self.fps_worst: float = 0.0     # longest frame in it, in seconds
         self.level: int = 0
         self.score: int = 0
         self.super: bool = False
@@ -98,6 +112,10 @@ class Game:
         self.phase_time: float = 0.0  # seconds since the phase started
         self.end_result: GAME_STATUS = ON_GOING  # result after CLEARED
         self.eaten_ghost: str = ""    # EATING: hidden while its points show
+        # STARTING: the jingle playing (None: not started yet)
+        self.start_sound: Sound | None = None
+        self.phase_sound: bool = False   # the current phase's sound played
+        self.waka: bool = False       # next step: "ka" (True) or "wa"
         self.popup: tuple[list[str], tuple[float, float]] | None = None
         # ESC pauses: nothing moves and the pause screen is drawn instead
         self.paused: bool = False
@@ -133,9 +151,12 @@ class Game:
             return
         if code == KEY_ESC:
             self.paused, self.pause_selected = True, 0
+            self.stop_moving_sounds()
             return
         # Cheat keys come first, so they are never also a move.
         if self.cheats.on_key(code):
+            if self.cheats.enabled:      # turned on, or a cheat toggled
+                play_sound("cheat")
             return
         if self.cheats.enabled and self.phase == PLAYING:
             if code in (ord("n"), ord("N")):
@@ -143,9 +164,11 @@ class Game:
                 # level as cleared (flash, then the next level).
                 self.levels[self.level].pacgums.clear()
                 self.levels[self.level].super_pacgums.clear()
+                play_sound("cheat")
                 return
             if code in (ord("l"), ord("L")):
                 self.player.lives += 1
+                play_sound("cheat")
                 return
         self.player.on_key(code)
 
@@ -166,11 +189,31 @@ class Game:
                 self.result = MENU
                 self.renderer.stop()
 
+    def count_fps(self, now: float, dt: float) -> None:
+        """--fps: once a second, print how many frames were drawn.
+
+        Also the longest frame (a stutter shows there, not in the average)
+        and the tile size, which depends on the screen's resolution.
+        """
+        if self.fps_frames == 0:
+            self.fps_start, self.fps_worst = now, 0.0
+        else:
+            self.fps_worst = max(self.fps_worst, dt)
+        self.fps_frames += 1
+        if now - self.fps_start >= 1.0:
+            fps = (self.fps_frames - 1) / (now - self.fps_start)
+            print(f"FPS {fps:5.1f}  worst frame "
+                  f"{self.fps_worst * 1000:5.1f} ms  tiles "
+                  f"{self.renderer.cell_size} px", flush=True)
+            self.fps_frames = 0
+
     def on_frame(self, renderer: Renderer) -> None:
         """Advance the game by one frame and draw it."""
         now = time.monotonic()
         dt = now - self.last
         self.last = now
+        if self.fps:
+            self.count_fps(now, dt)
         level = self.levels[self.level]
         if self.paused:
             # Like the frozen phases: the level's clock doesn't run. dt
@@ -191,7 +234,13 @@ class Game:
             return
 
         self.player.tick = TICK / 2 if self.cheats.fast else TICK
+        before = self.player.coords
         self.player.update(dt)
+        if self.player.coords != before:
+            # One sound a tile, "wa" and "ka" in turn (each shorter than a
+            # step, so it ends with the step)
+            play_sound("pacman_ka" if self.waka else "pacman_wa")
+            self.waka = not self.waka
 
         if self.player.coords in level.pacgums:
             level.pacgums.remove(self.player.coords)
@@ -219,6 +268,8 @@ class Game:
         else:
             self.cycle.update(dt)
 
+        self.ghost_sound()
+
         for name, ghost in self.ghosts.items():
             if not self.cheats.frozen:
                 ghost.update(dt, self.player.coords, self.player.direction,
@@ -231,6 +282,7 @@ class Game:
                 self.score += points
                 self.eats += 1
                 ghost.mode = EATEN
+                play_sound("eat_ghost")
                 # Freeze: the ghost and Pac-Man disappear and its points show
                 # where it was; then the game goes on and its eyes appear.
                 # (One ghost per frame: another one on the same tile is
@@ -262,7 +314,33 @@ class Game:
         if self.fruit.on_maze and self.touching(self.fruit.coords):
             self.score += self.fruit.points
             self.fruit.on_maze = False
+            play_sound("eat_fruit")
         self.draw()
+
+    def ghost_sound(self) -> None:
+        """Keep the ghosts' background sound going: the one for their mode.
+
+        Called every frame: the sound is started again as soon as it ends
+        (a loop), and the others are stopped when the mode changes.
+        Frozen ghosts (cheat) make no sound.
+        """
+        if self.cheats.frozen:
+            name = ""
+        else:
+            name = GHOST_SOUNDS[FRIGHTENED if self.super else self.cycle.mode]
+        for other in GHOST_SOUNDS.values():
+            if other != name:
+                stop_sound(other)
+        if name:
+            play_sound(name, overlap=False)
+
+    @staticmethod
+    def stop_moving_sounds() -> None:
+        """Stop the sounds of things moving (when everything freezes)."""
+        stop_sound("pacman_wa")
+        stop_sound("pacman_ka")
+        for name in GHOST_SOUNDS.values():
+            stop_sound(name)
 
     def touching(self, position: tuple[float, float]) -> bool:
         """Whether a sprite drawn at position touches Pac-Man's on screen.
@@ -278,7 +356,8 @@ class Game:
 
     def draw(self, *, show_player: bool = True, show_fruit: bool = True,
              hide_ghosts: bool = False, death_frame: int | None = None,
-             white_walls: bool = False, paused: bool = False) -> None:
+             white_walls: bool = False, paused: bool = False,
+             blink_dots: bool = False) -> None:
         """Draw the current state (the keywords are for the pauses)."""
         hidden = list(self.ghosts) if hide_ghosts else [self.eaten_ghost]
         self.renderer.draw(self.player, self.ghosts, self.fruit, self.score,
@@ -288,11 +367,14 @@ class Game:
                            show_player=show_player, show_fruit=show_fruit,
                            hidden_ghosts=hidden, death_frame=death_frame,
                            popup=self.popup, white_walls=white_walls,
-                           paused=paused)
+                           paused=paused, blink_dots=blink_dots)
 
     def start_phase(self, phase: PHASE) -> None:
-        """Begin one of the pauses (DYING, EATING, CLEARED)."""
+        """Begin one of the pauses (DYING, EATING, CLEARED, STARTING)."""
         self.phase, self.phase_time = phase, 0.0
+        self.phase_sound = False
+        if phase != PLAYING:
+            self.stop_moving_sounds()     # nothing moves now
 
     def frozen_frame(self) -> None:
         """One frame of the current pause: draw it, end it when it's over.
@@ -301,7 +383,17 @@ class Game:
         (self.phase_time) decides what is shown.
         """
         t = self.phase_time
-        if self.phase == EATING:
+        if self.phase == STARTING:
+            # Started on the first frame, so it plays with the maze showing
+            if self.start_sound is None:
+                self.start_sound = play_sound("level_start")
+            if not self.start_sound.done:
+                # Frozen, but the super dots blink as usual
+                self.draw(paused=True, blink_dots=True)
+                return
+            self.phase, self.start_sound = PLAYING, None
+            self.draw()
+        elif self.phase == EATING:
             if t < EAT_FREEZE:
                 self.draw(show_player=False, show_fruit=False, paused=True)
                 return
@@ -312,6 +404,9 @@ class Game:
             if t < DEATH_FREEZE:
                 self.draw(paused=True)
                 return
+            if not self.phase_sound:
+                self.phase_sound = True
+                play_sound("death")      # with the animation, not the freeze
             frame = int((t - DEATH_FREEZE) / DEATH_FRAME_TIME) + 1
             if frame <= DEATH_FRAMES:
                 self.draw(show_fruit=False, hide_ghosts=True,
@@ -360,7 +455,8 @@ class Game:
             # New level (or the first): new Fruit, its count back to the
             # first fruit. After a death (DEAD) the level restarts with the
             # same Fruit, so the count goes on; only the one showing goes.
-            if self.result != DEAD:
+            new_level = self.result != DEAD
+            if new_level:
                 self.fruit = Fruit(self.rng, level)
             else:
                 self.fruit.on_maze = False
@@ -380,19 +476,25 @@ class Game:
             self.super = False
             self.f_time_left = 0.0
             self.eats = 0
-            self.phase, self.phase_time = PLAYING, 0.0
+            # A new level waits for its jingle (STARTING); after a death the
+            # level goes on at once.
+            self.start_phase(STARTING if new_level else PLAYING)
+            self.start_sound = None
             self.eaten_ghost, self.popup = "", None
             self.paused = False
 
             Banner(Renderer(self.levels[self.level]),
                    f"LEVEL {self.level + 1}", "READY!").run()
             self.renderer: Renderer = Renderer(self.levels[self.level])
+            self.fps_frames = 0              # new window: count from zero
             self.renderer.esc_closes = False     # ESC pauses (see on_key)
             self.cycle = ModeCycle()
             self.last = time.monotonic()
             self.level_time = self.last + self.config.level_max_time
 
             self.renderer.run(self.on_frame, self.on_key)
+            self.stop_moving_sounds()
+            stop_sound("level_start")    # MAIN MENU or closed while it played
             if self.result == ON_GOING:
                 return True              # the window was closed
             elif self.result == MENU:

@@ -30,8 +30,8 @@ FRIGHTENED_WARNING = 2.0        # last seconds of frightened: blink
 BACKGROUND = 0x05051A           # the maze's floor: very dark blue
 WALL_OUTLINE = 1 / 16           # walls are hollow: outline, in tiles
 DOT_COLOR = 0xFFE8C8            # dots and super dots: white-beige
-SUPER_DOT_BLINK = 0.5           # super dots: seconds on, then off
-WALK_FRAME_TIME = 0.05          # seconds per frame of the player's walk
+SUPER_DOT_BLINK = 0.12           # super dots: seconds on, then off
+WALK_FRAME_TIME = 0.04         # seconds per frame of the player's walk
 GHOST_FRAME_TIME = 0.15         # seconds per frame of a ghost's walk
 # Pac-Man and the ghosts: a bit smaller than a tile, so they don't cover
 # the walls of the corridor they're in
@@ -242,6 +242,9 @@ class Renderer:
         self._last_draw: float | None = None
         # Clock for the animations (ghosts, blinking): stops while paused
         self._anim_time = 0.0
+        # Clock for the super dots' blinking: like _anim_time, but a pause
+        # can keep it going (blink_dots, the level's start)
+        self._dot_time = 0.0
         # Each sprite at each scale, once converted to runs (_sprite_runs)
         self._runs: dict[tuple[int, float],
                          list[tuple[int, int, int, int]]] = {}
@@ -548,7 +551,8 @@ class Renderer:
              hidden_ghosts: Collection[str] = (),
              death_frame: int | None = None,
              popup: tuple[list[str], tuple[float, float]] | None = None,
-             white_walls: bool = False, paused: bool = False) -> None:
+             white_walls: bool = False, paused: bool = False,
+             blink_dots: bool = False) -> None:
         """Draw one frame.
 
         ghosts: Game's dict of ghosts; each gets the next color of
@@ -561,12 +565,17 @@ class Renderer:
         (see _sprite_row), e.g. the points
         for an eaten ghost. white_walls: the walls in white (level cleared).
         paused: freeze every animation (walking, blinking) on this frame.
+        blink_dots: the super dots blink on even if paused.
         """
         clock = time.monotonic()
         elapsed = 0.0 if self._last_draw is None else clock - self._last_draw
         self._last_draw = clock
         if paused:
+            if blink_dots:
+                self._dot_time += elapsed
             elapsed = 0.0
+        else:
+            self._dot_time += elapsed
         self._anim_time += elapsed
         now = self._anim_time        # only drives the animations
         size = self.cell_size
@@ -575,7 +584,7 @@ class Renderer:
         # earlier ones. Walls and dots: copy the saved pixels (see _board).
         # This also erases last frame's player and ghosts.
         self.buffer[:] = self._board(WHITE if white_walls else BLUE)
-        if int(now / SUPER_DOT_BLINK) % 2 == 0:
+        if int(self._dot_time / SUPER_DOT_BLINK) % 2 == 0:
             for x, y in self.level.super_pacgums:
                 self._disc((x + .5) * size, (y + .5) * size, size * .22,
                            DOT_COLOR)
