@@ -13,6 +13,10 @@ run:
 run-free:
 	$(PYTHON) pac-man.py --free-turns $(CONFIG)
 
+# Same as run, printing the frame rate in the terminal once a second
+run-fps:
+	$(PYTHON) pac-man.py --fps $(CONFIG)
+
 debug:
 	$(PYTHON) -m pdb pac-man.py $(CONFIG)
 
@@ -51,4 +55,4 @@ win:
 demo:
 	$(PYTHON) -m src.renderer.renderer
 
-.PHONY: install run run-free debug clean fclean lint lint-strict menu game-over pause win demo cheats
+.PHONY: install run run-free run-fps debug clean fclean lint lint-strict menu game-over pause win demo cheats

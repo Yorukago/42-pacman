@@ -27,6 +27,12 @@ def parse_args() -> Namespace:
         help="let Pac-Man turn back at any time, not only in dead ends "
              "(easier for testing)"
     )
+    p.add_argument(
+        "--fps",
+        action="store_true",
+        help="print the frame rate in the terminal once a second while "
+             "playing"
+    )
     return p.parse_args()
 
 

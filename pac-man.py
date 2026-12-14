@@ -20,7 +20,7 @@ def main() -> int:
         return 1
     scores_path = Path(config.highscore_filename)
     highscores = load_highscores(scores_path)
-    game = Game(config, highscores, free_turns=p.free_turns)
+    game = Game(config, highscores, free_turns=p.free_turns, fps=p.fps)
 
     # Every screen is the size of the first level's window
     level = game.levels[0]
@@ -30,7 +30,8 @@ def main() -> int:
             if game.run():
                 break                  # the game window was closed: quit
             # A new Game for the next one: score, lives, levels from zero
-            game = Game(config, highscores, free_turns=p.free_turns)
+            game = Game(config, highscores, free_turns=p.free_turns,
+                        fps=p.fps)
             level = game.levels[0]
         elif choice == "VIEW HIGHSCORES":
             HighscoresMenu(Renderer(level), highscores).run()
