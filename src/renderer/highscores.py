@@ -7,13 +7,16 @@ class HighscoresMenu:
 
     def __init__(self, renderer: Renderer,
                  highscores: Highscores) -> None:
+        """Prepare the screen, drawn in the given renderer's window."""
         self.renderer = renderer
         self.highscores = highscores
 
     def on_frame(self, renderer: Renderer) -> None:
+        """Draw the screen."""
         renderer.draw_highscores(self.highscores)
 
     def on_key(self, code: int) -> None:
+        """Close the screen on any key."""
         self.renderer.stop()
 
     def run(self) -> None:

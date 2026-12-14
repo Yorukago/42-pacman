@@ -12,17 +12,20 @@ class Banner:
 
     def __init__(self, renderer: Renderer, title: str, subtitle: str = "",
                  seconds: float = 2.0) -> None:
+        """Prepare the screen, drawn in the given renderer's window."""
         self.renderer = renderer
         self.title, self.subtitle = title, subtitle
         self.seconds = seconds
         self.start = time.monotonic()
 
     def on_frame(self, renderer: Renderer) -> None:
+        """Draw the message, and close it once time is up."""
         renderer.draw_banner(self.title, self.subtitle)
         if time.monotonic() - self.start >= self.seconds:
             renderer.stop()
 
     def on_key(self, code: int) -> None:
+        """Close the screen on any key."""
         self.renderer.stop()             # any key skips it
 
     def run(self) -> None:

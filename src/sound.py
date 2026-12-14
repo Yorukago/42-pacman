@@ -23,11 +23,12 @@ import atexit
 import shutil
 import subprocess
 import threading
-from pathlib import Path
 
+from src.config import BUNDLE_DIR
 from src.messages import warning
 
-SOUND_DIR = Path("assets/sounds")
+# Like the sprites: next to the code, or unpacked from the executable
+SOUND_DIR = BUNDLE_DIR / "assets/sounds"
 # paplay reads .wav, .ogg and .flac, NOT .mp3
 SOUND_EXT = ".wav"
 

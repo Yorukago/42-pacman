@@ -8,6 +8,7 @@ dependencies = [
     "pydantic",
     "flake8",
     "mypy",
+    "pyinstaller",
     "mlx",
     "mazegenerator"
 ]

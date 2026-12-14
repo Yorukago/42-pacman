@@ -1,7 +1,10 @@
 from src.config import Highscores
 from src.fruits import Fruit
 import math
+import signal
+import sys
 import time
+from ctypes import CDLL, c_void_p
 from pathlib import Path
 from collections.abc import Callable, Collection, Mapping
 
@@ -90,6 +93,7 @@ def best_cell_size(level: LevelData) -> int:
     room_h = float(screen_h * SCREEN_FILL)
 
     def fits(cell: int) -> bool:
+        """Whether the level's window fits with this tile size."""
         width = level.width * cell
         hud = HUD_UNITS * hud_scale(width, cell)
         return width <= room_w and level.height * cell + hud <= room_h
@@ -104,10 +108,26 @@ def best_cell_size(level: LevelData) -> int:
     return 4
 
 
+def _has_display() -> bool:
+    """True if the X server can be reached, asked through libxcb."""
+    xcb = CDLL("libxcb.so.1")
+    xcb.xcb_connect.restype = c_void_p
+    xcb.xcb_connection_has_error.argtypes = [c_void_p]
+    xcb.xcb_disconnect.argtypes = [c_void_p]
+    connection = xcb.xcb_connect(None, None)
+    failed = xcb.xcb_connection_has_error(connection)
+    xcb.xcb_disconnect(connection)
+    return not failed
+
+
 def _connection() -> tuple[Mlx, object]:
     """Return (lib, mlx pointer), creating them the first time."""
     global _shared
     if _shared is None:
+        # mlx_init segfaults without a display, so check before calling it
+        if not _has_display():
+            error("can't open a window: no display found (check $DISPLAY)")
+            sys.exit(1)
         lib = Mlx()
         _shared = (lib, lib.mlx_init())
     return _shared
@@ -162,6 +182,8 @@ def load_sprites() -> bool:
 
 
 class Renderer:
+    """An MLX window that draws the game and its screens."""
+
     def __init__(self, level: LevelData, cell_size: int | None = None
                  ) -> None:
         """cell_size: tile size in pixels; by default, the biggest that fits
@@ -268,6 +290,7 @@ class Renderer:
         rows = [0] * self.height
 
         def mark(left: int, top: int, width: int, height: int) -> None:
+            """Record that a tile must be repainted."""
             bits = ((1 << width) - 1) << left
             for row in range(top, top + height):
                 rows[row] |= bits
@@ -722,18 +745,22 @@ class Renderer:
 
     # MLX callbacks: each one receives a "param" argument we don't use.
     def _on_key(self, code: int, _: object) -> None:
+        """MLX callback: a key was pressed."""
         if code == KEY_ESC and self.esc_closes:
             self.lib.mlx_loop_exit(self.mlx)
         elif self.on_key:
             self.on_key(code)
 
     def _on_close(self, _: object) -> None:
+        """MLX callback: the window's close button."""
         self.lib.mlx_loop_exit(self.mlx)
 
     def _on_expose(self, _: object) -> None:
+        """MLX callback: the window must be redrawn."""
         self.exposed = True
 
     def _on_frame(self, _: object) -> None:
+        """MLX callback: called once per loop turn."""
         self.on_frame(self)
 
     def run(self, on_frame: Callable[["Renderer"], None],
@@ -752,10 +779,23 @@ class Renderer:
         self.lib.mlx_hook(self.win, 33, 0, self._on_close, None)
         self.lib.mlx_expose_hook(self.win, self._on_expose, None)
         self.lib.mlx_loop_hook(self.mlx, self._on_frame, None)
+        # A KeyboardInterrupt raised inside an MLX callback is printed and
+        # ignored by ctypes, so Ctrl+C stops the loop and is raised after it
+        interrupted = False
+
+        def on_interrupt(_signum: int, _frame: object) -> None:
+            nonlocal interrupted
+            interrupted = True
+            self.stop()
+
+        previous = signal.signal(signal.SIGINT, on_interrupt)
         self.lib.mlx_loop(self.mlx)
+        signal.signal(signal.SIGINT, previous)
         self.lib.mlx_destroy_image(self.mlx, self.img)
         self.lib.mlx_destroy_window(self.mlx, self.win)
         # No mlx_release here: the connection is shared (see _connection).
+        if interrupted:
+            raise KeyboardInterrupt
 
 
 if __name__ == "__main__":
@@ -774,6 +814,7 @@ if __name__ == "__main__":
     demo_fruit = Fruit(rng, level)
 
     def show(renderer: Renderer) -> None:
+        """Draw one frame on every MLX loop turn."""
         renderer.draw(demo_player, demo_ghosts, demo_fruit)
 
     Renderer(level).run(show)

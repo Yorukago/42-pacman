@@ -6,8 +6,11 @@ KEY_W, KEY_S = 119, 115
 
 
 class Menu:
+    """The main menu."""
+
     def __init__(self, renderer: Renderer,
                  highscores: Highscores) -> None:
+        """Prepare the screen, drawn in the given renderer's window."""
         self.renderer = renderer
         self.highscores = highscores
         self.options = ["START GAME", "VIEW HIGHSCORES", "INSTRUCTIONS",
@@ -16,9 +19,11 @@ class Menu:
         self.choice: str | None = None
 
     def on_frame(self, renderer: Renderer) -> None:
+        """Draw the screen."""
         renderer.draw_menu(self.options, self.selected, self.highscores)
 
     def on_key(self, code: int) -> None:
+        """Move the selection, or pick it with Enter."""
         if code in (KEY_UP, KEY_W):
             self.selected = (self.selected - 1) % len(self.options)
         elif code in (KEY_DOWN, KEY_S):
@@ -41,10 +46,12 @@ class PauseMenu(Menu):
     """
 
     def __init__(self, renderer: Renderer) -> None:
+        """Prepare the screen, drawn in the given renderer's window."""
         super().__init__(renderer, Highscores())
         self.options = ["RESUME", "MAIN MENU"]
 
     def on_frame(self, renderer: Renderer) -> None:
+        """Draw the screen."""
         renderer.draw_pause(self.options, self.selected)
 
 

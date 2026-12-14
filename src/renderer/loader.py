@@ -13,6 +13,10 @@ NORTH, EAST, SOUTH, WEST = 1, 2, 4, 8
 SOLID = 15  # 42 thingy
 
 
+class MazeError(Exception):
+    """The maze generator package failed."""
+
+
 @dataclass
 class LevelData:
     """Everything that describes one level."""
@@ -37,8 +41,13 @@ def load_level(width: int = 21, height: int = 21, seed: int = 42) -> LevelData:
     # How: io.StringIO() is a fake file that only exists in memory, and
     # redirect_stdout makes every print() write into it instead of the
     # terminal.
-    with contextlib.redirect_stdout(io.StringIO()):
-        walls = MazeGenerator((width, height), perfect=False, seed=seed).maze
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            walls = MazeGenerator((width, height), perfect=False,
+                                  seed=seed).maze
+    except Exception as e:     # another group's code: it can raise anything
+        raise MazeError(f"cannot generate a {width}x{height} maze "
+                        f"({type(e).__name__}: {e})") from e
     corners = [(0, 0), (width - 1, 0), (0, height - 1),
                (width - 1, height - 1)]
     # Start on the open tile closest to the middle: in some sizes the exact

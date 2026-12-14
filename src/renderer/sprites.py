@@ -18,7 +18,9 @@ Recoloring (exact colors only, 0xRRGGBB):
   - Frightened ghosts blinking: each color in FRIGHTENED_BLINK is replaced
     by the color it maps to.
 """
-SPRITE_DIR = "assets/sprites"
+from src.config import BUNDLE_DIR
+
+SPRITE_DIR = BUNDLE_DIR / "assets/sprites"
 REFERENCE_CELL = 16   # art pixels that fill one tile (see above)
 
 GHOST_BODY_KEY = 0x696A6A     # grey: replaced by each ghost's color
@@ -75,6 +77,8 @@ def score_sprites(points: int, kind: str) -> list[str]:
     """
     if kind == "fruit" and points >= 1000:
         return [f"score_fruit_{points // 1000}", "score_fruit_000"]
+    if kind == "ghost" and points not in (200, 400, 800, 1600):
+        return [f"font_{digit}" for digit in str(points)]
     return [f"score_{kind}_{points}"]
 
 

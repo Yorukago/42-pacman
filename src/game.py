@@ -21,13 +21,10 @@ from src.sound import Sound, play_sound, stop_sound
 FRIGHTENED_TIME = 6.0     # seconds ghosts stay frightened after a super pacgum
 GHOST_SPEED = 0.85        # ghosts' speed, as a part of Pac-Man's
 GHOST_TICK = TICK / GHOST_SPEED   # seconds per tile for the ghosts
-PACGUM_P = 10
-S_PACGUM_P = 50
 # A ghost touches Pac-Man when their centers, where they are DRAWN, are
 # closer than this (in tiles, on both axes). Both sprites are drawn 0.75
 # of a tile wide (renderer.CHARACTER_SIZE) and fill most of it.
 HIT_DISTANCE = 0.65
-GHOST_P = 200   # first ghost of a frightened time; doubles for each next
 
 ON_GOING, WIN, LOST, ENDED, DEAD, MENU = 0, 1, 2, 3, 4, 5
 GAME_STATUS: TypeAlias = int
@@ -66,6 +63,7 @@ class Levels:
     """
 
     def __init__(self, config: Config, rng: random.Random) -> None:
+        """Choose every level's size and seed."""
         self.sizes = [(level.width, level.height) for level in config.levels]
         # Level 1 uses the config seed, the others a random one (VI.1)
         self.seeds = [config.seed if index == 0
@@ -74,6 +72,7 @@ class Levels:
         self.loaded: dict[int, LevelData] = {}
 
     def __getitem__(self, index: int) -> LevelData:
+        """The maze of a level, generated on first use."""
         if index not in self.loaded:
             width, height = self.sizes[index]
             self.loaded[index] = load_level(width, height,
@@ -81,12 +80,16 @@ class Levels:
         return self.loaded[index]
 
     def __len__(self) -> int:
+        """The number of levels."""
         return len(self.sizes)
 
 
 class Game:
+    """One game: its rules, state and loop, over every level."""
+
     def __init__(self, config: Config, highscores: Highscores, *,
                  free_turns: bool = False, fps: bool = False) -> None:
+        """Set up a new game at the first level."""
         self.config: Config = config
         # --free-turns: Pac-Man may turn back anywhere (see Player)
         self.free_turns: bool = free_turns
@@ -134,9 +137,11 @@ class Game:
 
     @property
     def time_left(self) -> float:
+        """Seconds left to clear the level."""
         return self.level_time - time.monotonic()
 
     def on_key(self, code: int) -> None:
+        """Handle a key: pause, cheat or move."""
         # Called by the renderer once per key (ESC never gets here: the
         # renderer closes the window itself). Only save what was asked for
         # here; the game reacts to it in on_frame.
@@ -203,6 +208,7 @@ class Game:
             self.fps_frames = 0
 
     def on_frame(self, renderer: Renderer) -> None:
+        """Advance the game by one frame and draw it."""
         now = time.monotonic()
         dt = now - self.last
         self.last = now
@@ -221,6 +227,12 @@ class Game:
             self.frozen_frame()
             return
 
+        # Time's up costs a life, and the level restarts with a new clock
+        if self.time_left <= 0 and not self.cheats.invincible:
+            self.start_phase(DYING)
+            self.frozen_frame()
+            return
+
         self.player.tick = TICK / 2 if self.cheats.fast else TICK
         before = self.player.coords
         self.player.update(dt)
@@ -232,10 +244,10 @@ class Game:
 
         if self.player.coords in level.pacgums:
             level.pacgums.remove(self.player.coords)
-            self.score += PACGUM_P
+            self.score += self.config.points_per_pacgum
         elif self.player.coords in level.super_pacgums:
             level.super_pacgums.remove(self.player.coords)
-            self.score += S_PACGUM_P
+            self.score += self.config.points_per_super_pacgum
             # (Re)start the frightened time, and the ghost points doubling
             self.super = True
             self.f_time_left = FRIGHTENED_TIME
@@ -262,11 +274,11 @@ class Game:
             if not self.cheats.frozen:
                 ghost.update(dt, self.player.coords, self.player.direction,
                              self.cycle.mode)
-            if not self.touching(ghost) or ghost.mode == EATEN:
+            if not self.touching(ghost.position) or ghost.mode == EATEN:
                 continue
             if ghost.mode == FRIGHTENED:
                 # Points double for each ghost eaten during one frightened time
-                points = GHOST_P * 2 ** self.eats
+                points = self.config.points_per_ghost * 2 ** self.eats
                 self.score += points
                 self.eats += 1
                 ghost.mode = EATEN
@@ -277,7 +289,7 @@ class Game:
                 # eaten on the first frame after the pause.)
                 self.start_phase(EATING)
                 self.eaten_ghost = name
-                self.popup = (score_sprites(min(points, 1600), "ghost"),
+                self.popup = (score_sprites(points, "ghost"),
                               ghost.position)
                 self.frozen_frame()
                 return
@@ -299,9 +311,9 @@ class Game:
             return
 
         self.fruit.update(dt, self.player.coords)
-        if self.fruit.on_maze and self.fruit.coords == self.player.coords:
+        if self.fruit.on_maze and self.touching(self.fruit.coords):
             self.score += self.fruit.points
-            self.fruit.on_maze, self.fruit.coords = False, (-1, -1)
+            self.fruit.on_maze = False
             play_sound("eat_fruit")
         self.draw()
 
@@ -330,17 +342,17 @@ class Game:
         for name in GHOST_SOUNDS.values():
             stop_sound(name)
 
-    def touching(self, ghost: Ghost) -> bool:
-        """Whether the ghost's sprite touches Pac-Man's on screen.
+    def touching(self, position: tuple[float, float]) -> bool:
+        """Whether a sprite drawn at position touches Pac-Man's on screen.
 
         Uses where they are drawn (position: sliding between tiles), not
         their tiles: coords already is the NEXT tile as soon as a move
         starts, so comparing tiles caught him up to a tile too early.
         """
         player_x, player_y = self.player.position
-        ghost_x, ghost_y = ghost.position
-        return (abs(player_x - ghost_x) < HIT_DISTANCE
-                and abs(player_y - ghost_y) < HIT_DISTANCE)
+        other_x, other_y = position
+        return (abs(player_x - other_x) < HIT_DISTANCE
+                and abs(player_y - other_y) < HIT_DISTANCE)
 
     def draw(self, *, show_player: bool = True, show_fruit: bool = True,
              hide_ghosts: bool = False, death_frame: int | None = None,
