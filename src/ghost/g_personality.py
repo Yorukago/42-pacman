@@ -1,20 +1,31 @@
 from random import Random
 from src.renderer.loader import Direction, LevelData, NORTH, EAST, WEST, SOUTH
-from src.ghost.ghost import Ghost
+from src.ghost.ghost import Ghost, FRIGHTENED, EATEN
+from src.player.player import TICK
+
+# Blinky gets angry when this part of the level's pacgums (super ones too)
+# is left, or less: 0.2 = the last 20%.
+ANGRY_LEFT = 0.2
+# Angry, he moves as fast as Pac-Man (other ghosts: 85% of that). Not
+# faster: he always takes the shortest way, so faster would make him
+# impossible to escape. Pac-Man can still outrun him around loops.
+ANGRY_TICK = TICK     # seconds per tile
 
 
 class Blinky(Ghost):
     """
     Blinky (red) is the most straightforward and aggressive.
-    He targets Pac-Man's current tile directly, moving at the same or slightly
-    higher speed.
-    As levels progress, his speed increases (angry mode)
+    He targets Pac-Man's current tile directly.
 
-    When a certain number of pellets remain (angry mode):
+    When ANGRY_LEFT of the level's pellets or less remain (angry mode, the
+    arcade's "Cruise Elroy"):
 
         Blinky's speed increases.
         He no longer alternates between chase/scatter.
         He directly hunts Pac-Man continuously.
+
+    Frightened or eaten, he behaves like any ghost. Game calls
+    update_anger() every frame, so after a death he is angry again at once.
 
     This design makes the game tenser as you near maze completion
     your main hunter literally speeds up the closer you get to victory.
@@ -25,6 +36,17 @@ class Blinky(Ghost):
         """Create Blinky, not angry yet."""
         super().__init__(level_data, corner, tick, rng)
         self.angry: bool = False
+
+    def update_anger(self, left: int, total: int) -> None:
+        """Angry once left pellets are ANGRY_LEFT of total, or fewer."""
+        self.angry = left <= total * ANGRY_LEFT
+
+    @property
+    def move_time(self) -> float:
+        """Seconds per tile: shorter when angry (not frightened or eaten)."""
+        if self.angry and self.mode not in (FRIGHTENED, EATEN):
+            return min(self.tick, ANGRY_TICK)
+        return super().move_time
 
     def follows_scatter(self) -> bool:
         """Whether he still scatters (not when angry)."""
@@ -103,7 +125,6 @@ class Inky(Ghost):
                  tick: float, rng: Random, blinky: Blinky) -> None:
         """Create Inky, who needs Blinky to pick a target."""
         super().__init__(level_data, corner, tick, rng)
-        self.angry: bool = False
         self.blinky = blinky
 
     def choose(self, dirs: tuple[Direction, ...],

@@ -67,7 +67,6 @@ class Config(BaseModel):
     level_max_time: float = Field(default=90.0, ge=1.0)
     points_per_pacgum: int = Field(default=10, ge=0)
     points_per_super_pacgum: int = Field(default=50, ge=0)
-    points_per_ghost: int = Field(default=200, ge=0)
 
     @model_validator(mode="after")
     def warn_small_levels(self) -> "Config":

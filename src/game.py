@@ -25,6 +25,10 @@ GHOST_TICK = TICK / GHOST_SPEED   # seconds per tile for the ghosts
 # closer than this (in tiles, on both axes). Both sprites are drawn 0.75
 # of a tile wide (renderer.CHARACTER_SIZE) and fill most of it.
 HIT_DISTANCE = 0.65
+# Ghost points: 200 for the first ghost of a frightened time, doubled for
+# each next one (200, 400, 800, 1600), like the arcade. A constant, not a
+# config value: each of these four has its own score sprite.
+GHOST_P = 200
 
 ON_GOING, WIN, LOST, ENDED, DEAD, MENU = 0, 1, 2, 3, 4, 5
 GAME_STATUS: TypeAlias = int
@@ -106,6 +110,9 @@ class Game:
         self.last: float = 0.0        # time of the last frame
         self.level_time: float = 0.0  # when the level's time runs out
         self.ghosts: dict[str, Ghost] = {}
+        # Pacgums (super ones too) the level started with, for Blinky's
+        # anger. Kept after a death: the level goes on, it doesn't restart.
+        self.total_dots: int = 0
         self.f_time_left: float = 0.0
         self.eats: int = 0
         self.phase: PHASE = PLAYING
@@ -270,6 +277,8 @@ class Game:
 
         self.ghost_sound()
 
+        self.blinky.update_anger(
+            len(level.pacgums) + len(level.super_pacgums), self.total_dots)
         for name, ghost in self.ghosts.items():
             if not self.cheats.frozen:
                 ghost.update(dt, self.player.coords, self.player.direction,
@@ -278,7 +287,7 @@ class Game:
                 continue
             if ghost.mode == FRIGHTENED:
                 # Points double for each ghost eaten during one frightened time
-                points = self.config.points_per_ghost * 2 ** self.eats
+                points = GHOST_P * 2 ** self.eats
                 self.score += points
                 self.eats += 1
                 ghost.mode = EATEN
@@ -458,6 +467,8 @@ class Game:
             new_level = self.result != DEAD
             if new_level:
                 self.fruit = Fruit(self.rng, level)
+                self.total_dots = (len(level.pacgums)
+                                   + len(level.super_pacgums))
             else:
                 self.fruit.on_maze = False
             self.result = ON_GOING
@@ -466,11 +477,12 @@ class Game:
             # Fresh ghosts, one per corner. DEAD also comes back here, so a
             # death restarts the level with the dots already eaten still gone.
             corners = level.ghost_starts
-            blinky = Blinky(level, corners[0], GHOST_TICK, self.rng)
+            self.blinky = Blinky(level, corners[0], GHOST_TICK, self.rng)
             self.ghosts = {
-                "blinky": blinky,
+                "blinky": self.blinky,
                 "pinky": Pinky(level, corners[1], GHOST_TICK, self.rng),
-                "inky": Inky(level, corners[2], GHOST_TICK, self.rng, blinky),
+                "inky": Inky(level, corners[2], GHOST_TICK, self.rng,
+                             self.blinky),
                 "clyde": Clyde(level, corners[3], GHOST_TICK, self.rng),
             }
             self.super = False
