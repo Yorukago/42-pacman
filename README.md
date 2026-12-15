@@ -8,6 +8,8 @@ A Pac-Man game written in Python with the MiniLibX (`mlx`). The goal is to eat
 every pacgum of a maze while avoiding four ghosts, then move on to the next
 level. Mazes come from an assigned A-Maze-ing package.
 
+To skip jargon and actually play the game (its restricted <3): https://yorukago.itch.io/42-pacman
+
 Features:
 
 - Multiple levels, with score and lives carried from one to the next
